@@ -164,11 +164,11 @@ function handle(db, who, action, p, now, sys) {
     });
   } else if (action === 'parts') { PARTS.forEach(function (k) { t[k] = !!p[k]; }); db.save('bochurim', t);
   } else if (action === 'password') {
-    if (String(p.pw || '').length < 4) throw new Error('Use at least 4 characters.');
+    if (!/^\d{4,12}$/.test(String(p.pw || ''))) throw new Error('A passcode is 4 or more numbers.');
     setPw(db, t, p.pw, sys);
   } else if (action === 'clearPassword') { t.salt = ''; t.hash = ''; db.save('bochurim', t);   // next time he signs in he picks a new one
   } else if (action === 'staffPassword') {
-    if (String(p.pw || '').length < 4) throw new Error('Use at least 4 characters.');
+    if (!/^\d{4,12}$/.test(String(p.pw || ''))) throw new Error('A passcode is 4 or more numbers.');
     var salt = sys.random(); db.setSetting('staffSalt', salt); db.setSetting('staffHash', sys.hash(salt, String(p.pw))); db.setSetting('staffTemp', '');
   } else if (action === 'addBochur') {
     var n = cleanName(p.newName);
@@ -210,8 +210,8 @@ function nameList(db) {   // fresh = he hasn't chosen a password yet
 function choose(db, name, pw, sys) {
   var k = nameKey(name), b = db.bochurim.filter(function (x) { return x.active && nameKey(x.name) === k; })[0];
   if (!b) throw new Error('Choose your name from the list.');
-  if (b.hash) throw new Error('This name already has a password. If that wasn\'t you, tell Rabbi Klein.');
-  if (String(pw || '').length < 4) throw new Error('Use at least 4 characters.');
+  if (b.hash) throw new Error('This name already has a passcode. If that wasn\'t you, tell Rabbi Klein.');
+  if (!/^\d{4,12}$/.test(String(pw || ''))) throw new Error('A passcode is 4 or more numbers.');
   setPw(db, b, pw, sys);
   return { role: 'bochur', name: b.name };
 }
@@ -318,7 +318,7 @@ function api(action, token, p) {
     var staff = nameKey(p.name) === 'staff';
     if (bad >= (staff ? 15 : 6)) return { error: 'Too many tries. Wait ' + (staff ? 30 : 10) + ' minutes and try again.' };
     var who = login(load_(), p.name, p.pw, sys);
-    if (!who) { cache.put(k, String(bad + 1), staff ? 1800 : 600); return { error: 'That name and password don\'t match.' }; }
+    if (!who) { cache.put(k, String(bad + 1), staff ? 1800 : 600); return { error: 'That name and passcode don\'t match.' }; }
     cache.remove(k);
     return start_(cache, who, handle(load_(), who, 'state', {}, now_(), sys));
   }
