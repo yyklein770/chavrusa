@@ -74,6 +74,7 @@ html.start{background:#1557c9}.gate{min-height:88svh;display:flex;flex-direction
 #vow .go:disabled{background:rgba(255,255,255,.14);color:#93a3c4;opacity:1}#vow .plain{color:#c3cfe8}#vow .err{color:#ffb4aa;margin:0}
 button.go.wait{background:#aab4c6}
 .say small{display:block;font-size:17px;font-weight:500;line-height:1.35;margin-top:4px;color:var(--ink)}.say{font-size:19px;font-weight:600;line-height:1.3;margin-top:6px}
+:root{--ten:6}@media(min-width:600px){:root{--ten:11}}
 </style></head><body>
 <div id="app"></div>
 <script>
@@ -144,7 +145,7 @@ function vow(){var d=document.getElementById('vow'),c=d.querySelector('input'),w
   vt=setInterval(function(){if(--n>0)return;clearInterval(vt);c.disabled=false;w.textContent='';d.classList.add('ready')},1000)}
 function vowSend(b){var e=document.querySelector('#vow .err');b.disabled=true;e.textContent='';call('submit',F).then(function(r){S=r.state;F={};draw();goTop()}).catch(function(x){b.disabled=false;e.textContent=x.message})}
 function scale(k,title,help,max,a,b){var o='';for(var i=0;i<=max;i++)o+='<button type="button" aria-pressed="'+(F[k]===i)+'" onclick="pick(\''+k+'\','+i+',this)">'+i+'</button>';
-  return '<div class="card" id="q-'+k+'"><h2>'+title+'</h2><div class="say">'+help+'</div><div class="scale" role="group" aria-label="'+title+'" style="grid-template-columns:repeat('+(max>5?'auto-fit,minmax(46px,1fr)':'6,1fr')+')">'+o+'</div><div class="ends"><span>0: '+a+'</span><span>'+max+': '+b+'</span></div></div>'}
+  return '<div class="card" id="q-'+k+'"><h2>'+title+'</h2><div class="say">'+help+'</div><div class="scale" role="group" aria-label="'+title+'" style="grid-template-columns:repeat('+(max>5?'var(--ten)':'6')+',1fr)">'+o+'</div><div class="ends"><span>0: '+a+'</span><span>'+max+': '+b+'</span></div></div>'}
 function pick(k,i,b){F[k]=i;[].forEach.call(b.parentNode.children,function(x){x.setAttribute('aria-pressed',x===b)});changed()}
 function checkin(t){F.answers=F.answers||{};
   return '<div class="prog" id="prog"></div>'+(t.chazora?scale('out','Chazora: Outside','Everything we learned yesterday<small>Gemara, Rashi, Tosfos, Meforshim and Background</small>',5,'none of it','all of it')+
