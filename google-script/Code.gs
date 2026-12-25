@@ -166,8 +166,10 @@ function handle(db, who, action, p, now, sys) {
   } else if (action === 'password') {
     if (String(p.pw || '').length < 4) throw new Error('Use at least 4 characters.');
     setPw(db, t, p.pw, sys);
-  } else if (action === 'passwordsAll') {
-    extra.passwords = db.bochurim.filter(function (b) { return b.active && !b.hash; }).map(function (b) { var pw = sys.pin(); setPw(db, b, pw, sys); return { name: b.name, pw: pw }; });
+  } else if (action === 'clearPassword') { t.salt = ''; t.hash = ''; db.save('bochurim', t);   // next time he signs in he picks a new one
+  } else if (action === 'staffPassword') {
+    if (String(p.pw || '').length < 8) throw new Error('Use at least 8 characters.');
+    var salt = sys.random(); db.setSetting('staffSalt', salt); db.setSetting('staffHash', sys.hash(salt, String(p.pw))); db.setSetting('staffTemp', '');
   } else if (action === 'addBochur') {
     var n = cleanName(p.newName);
     if (!/^[^,]+, .+/.test(n)) throw new Error('Write it as Last, First.');
@@ -194,12 +196,25 @@ function makeDb(data, onChange) {
     for (var i = 0; i < db[t].length; i++) if (db[t][i][key[t]] === r[key[t]]) { db[t][i] = r; onChange && onChange(t, 'set', r[key[t]], r); return; }
     db.add(t, r);
   };
+  db.setSetting = function (k, v) { db.settings[k] = v; onChange && onChange('settings', 'set', k, { key: k, value: v }); };
   db.del = function (t, id) {
     db[t] = db[t].filter(function (r) { return r[key[t]] !== id; }); onChange && onChange(t, 'del', id);
   };
   return db;
 }
-function nameList(db) { return db.bochurim.filter(function (b) { return b.active; }).map(function (b) { return b.name; }).sort(); }
+function nameList(db) {   // fresh = he hasn't chosen a password yet
+  var a = db.bochurim.filter(function (b) { return b.active; }).sort(function (x, y) { return x.name < y.name ? -1 : 1; });
+  return { names: a.map(function (b) { return b.name; }), fresh: a.filter(function (b) { return !b.hash; }).map(function (b) { return b.name; }) };
+}
+// First time only: once a password is saved, only staff can clear it
+function choose(db, name, pw, sys) {
+  var k = nameKey(name), b = db.bochurim.filter(function (x) { return x.active && nameKey(x.name) === k; })[0];
+  if (!b) throw new Error('Choose your name from the list.');
+  if (b.hash) throw new Error('This name already has a password. If that wasn\'t you, tell Rabbi Klein.');
+  if (String(pw || '').length < 4) throw new Error('Use at least 4 characters.');
+  setPw(db, b, pw, sys);
+  return { role: 'bochur', name: b.name };
+}
 function login(db, name, pw, sys) {
   var k = nameKey(name), b = db.bochurim.filter(function (x) { return x.active && nameKey(x.name) === k; })[0];
   if (nameKey(name) === 'staff') return db.settings.staffHash && sys.hash(db.settings.staffSalt, String(pw)) === db.settings.staffHash ? { role: 'staff' } : null;
@@ -290,6 +305,11 @@ function doPost(e) {
   return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
 }
 
+function start_(cache, who, state) {
+  var tk = Utilities.getUuid() + Utilities.getUuid();
+  cache.put('t' + tk, JSON.stringify(who), 21600);
+  return { token: tk, state: state };
+}
 function api(action, token, p) {
   var cache = CacheService.getScriptCache(), sys = sys_();
   p = p || {};
@@ -299,14 +319,21 @@ function api(action, token, p) {
     var who = login(load_(), p.name, p.pw, sys);
     if (!who) { cache.put(k, String(bad + 1), 600); return { error: 'That name and password don\'t match.' }; }
     cache.remove(k);
-    var tk = Utilities.getUuid() + Utilities.getUuid();
-    cache.put('t' + tk, JSON.stringify(who), 21600);
-    return { token: tk, state: handle(load_(), who, 'state', {}, now_(), sys) };
+    return start_(cache, who, handle(load_(), who, 'state', {}, now_(), sys));
   }
   if (action === 'names') {      // the sign-in list: names only, nothing else
     var list = cache.get('names');
     if (!list) { list = JSON.stringify(nameList(load_())); cache.put('names', list, 21600); }
-    return { names: JSON.parse(list) };
+    return JSON.parse(list);
+  }
+  if (action === 'choose') {
+    var lk = LockService.getScriptLock(); lk.waitLock(25000);
+    try {
+      var db = load_(), me = choose(db, p.name, p.pw, sys);
+      SpreadsheetApp.flush(); cache.remove('names');
+      return start_(cache, me, handle(db, me, 'state', {}, now_(), sys));
+    } catch (e) { return { error: e.message }; }
+    finally { lk.releaseLock(); }
   }
   if (action === 'logout') { cache.remove('t' + token); return {}; }
   var w = token && cache.get('t' + token);
@@ -316,7 +343,7 @@ function api(action, token, p) {
   try {
     var res = handle(load_(), JSON.parse(w), action, p, now_(), sys);
     SpreadsheetApp.flush();
-    if (action === 'addBochur' || action === 'remove') cache.remove('names');
+    if (/^(addBochur|remove|password|clearPassword)$/.test(action)) cache.remove('names');
     return { state: res };
   } catch (e) { return { error: e.message }; }
   finally { if (!reads) lock.releaseLock(); }
@@ -344,8 +371,8 @@ function setup() {
   var pw = sys.pin(), salt = sys.random(), ss = SpreadsheetApp.create('Chavrusa App Data');
   var d = { checkins: checkins, periods: periods, days: [], absent: [],
     bochurim: names.map(function (x) { return { name: x, gemara: true, rashi: true, tosfos: true, active: true, salt: '', hash: '' }; }),
-    settings: [{ key: 'staffSalt', value: salt }, { key: 'staffHash', value: sys.hash(salt, pw) }] };
+    settings: [{ key: 'staffSalt', value: salt }, { key: 'staffHash', value: sys.hash(salt, pw) }, { key: 'staffTemp', value: pw }] };
   Object.keys(COLS).forEach(function (t) { writeAll_(ss, t, d[t]); });
   props.setProperty('SHEET', ss.getId());
-  console.log('Done: ' + names.length + ' names, ' + checkins.length + ' check-ins. Sign in with the name "staff" and password ' + pw);
+  console.log('Done: ' + names.length + ' names, ' + checkins.length + ' check-ins. The first staff password is in the settings tab of Chavrusa App Data.');
 }
