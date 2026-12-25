@@ -1,0 +1,351 @@
+// Chavrusa app: all the rules live here. The live app (Code.gs) and the preview both run this same file.
+var PARTS = ['gemara', 'rashi', 'tosfos'];
+
+function nameKey(s) {
+  return String(s || '').toLowerCase().replace(/[^a-z\u05d0-\u05ea ,]/g, '').split(/[ ,]+/).filter(String).sort().join(' ');
+}
+function cleanName(s) {
+  var p = String(s || '').split(',');
+  return p.length > 1 ? p[0].trim() + ', ' + p.slice(1).join(' ').trim() : String(s || '').trim();
+}
+function avg(a) {
+  a = a.filter(function (x) { return x !== null && x !== '' && x !== undefined; });
+  return a.length ? a.reduce(function (s, x) { return s + Number(x); }, 0) / a.length : null;
+}
+function rnd(x) { return x === null ? null : Math.round(x); }
+
+// Days when nobody got a single Hachona question right had no working quiz, so they are not counted as a quiz.
+function dropDeadQuizzes(rows) {
+  var by = {};
+  rows.forEach(function (r) { (by[r.date] = by[r.date] || []).push(r); });
+  Object.keys(by).forEach(function (d) {
+    if (by[d].length >= 5 && by[d].every(function (r) { return !r.right; })) by[d].forEach(function (r) { r.total = 0; });
+  });
+  return rows;
+}
+
+function classDays(db, from, to) {
+  var s = {};
+  db.checkins.forEach(function (c) { if (c.date >= from && c.date <= to) s[c.date] = 1; });
+  return Object.keys(s).sort();
+}
+
+// Same math as the Summary tab: Outside 25%, Inside 25%, Hasmoda 50%, then -10 per missed log, first one free.
+function stats(db, name, p, today) {
+  var days = classDays(db, p.start, p.end);
+  var mine = db.checkins.filter(function (c) { return c.name === name && c.date >= p.start && c.date <= p.end; });
+  var logged = {}, away = {};
+  mine.forEach(function (c) { logged[c.date] = 1; });
+  db.absent.forEach(function (a) { if (a.name === name) away[a.date] = 1; });
+  var pct = function (k, max) { var v = avg(mine.map(function (c) { return c[k]; })); return v === null ? null : v / max * 100; };
+  var out = pct('out', 5), inn = pct('inn', 5), has = pct('has', 10);
+  var hach = avg(mine.filter(function (c) { return c.total > 0; }).map(function (c) { return c.right / c.total * 100; }));
+  var w = 0, sum = 0;
+  [[out, 1], [inn, 1], [has, 2]].forEach(function (x) { if (x[0] !== null) { w += x[1]; sum += x[0] * x[1]; } });
+  var grade = w ? sum / w : null;
+  var missed = days.filter(function (d) { return !logged[d] && !away[d] && d !== today; }).length;
+  var cut = 10 * Math.max(0, missed - 1);
+  return { label: p.label, start: p.start, end: p.end, out: rnd(out), inn: rnd(inn), has: rnd(has), hach: rnd(hach),
+    grade: rnd(grade), days: days.length, logged: Object.keys(logged).length, missed: missed, cut: cut,
+    final: grade === null ? null : Math.round(Math.max(0, grade - cut)),
+    hasFinal: has === null ? null : Math.round(Math.max(0, has - cut)) };
+}
+
+// Each class day in these weeks, with what he put in for each part
+function dayStrip(db, name, p, now) {
+  if (!p) return [];
+  return classDays(db, p.start, p.end).map(function (d) {
+    var c = db.checkins.filter(function (x) { return x.name === name && x.date === d; }).pop();
+    return { date: d, has: c ? c.has : null, out: c ? c.out : null, inn: c ? c.inn : null, right: c ? c.right : null, total: c ? c.total : null, state: c ? 'in' : db.absent.some(function (a) { return a.name === name && a.date === d; }) ? 'away' : d === now.date ? 'open' : 'missed' };
+  });
+}
+
+function streak(db, name, today) {
+  var days = classDays(db, '0000', '9999').reverse(), n = 0;
+  for (var i = 0; i < days.length; i++) {
+    var d = days[i];
+    if (db.checkins.some(function (c) { return c.name === name && c.date === d; })) n++;
+    else if (d === today || db.absent.some(function (a) { return a.name === name && a.date === d; })) continue;
+    else break;
+  }
+  return n;
+}
+
+function find(list, k, v) { for (var i = 0; i < list.length; i++) if (list[i][k] === v) return list[i]; return null; }
+function myQuestions(day, b) {
+  return (day.questions || []).map(function (q, i) { return { i: i, part: q.part, q: q.q, options: q.options, correct: q.correct }; })
+    .filter(function (q) { return q.part === 'all' || b[q.part]; });
+}
+function gradeEntry(day, b, answers) {
+  var qs = myQuestions(day, b);
+  return { total: qs.length, right: qs.filter(function (q) { return Number(answers[q.i]) === Number(q.correct) && answers[q.i] !== undefined; }).length };
+}
+
+function bochurView(db, name, now) {
+  var b = find(db.bochurim, 'name', name), day = find(db.days, 'date', now.date);
+  var entry = db.checkins.filter(function (c) { return c.name === name && c.date === now.date; }).pop() || null;
+  var today = { date: now.date, open: !!day, entry: entry, away: db.absent.some(function (a) { return a.name === name && a.date === now.date; }) };
+  if (day) {
+    today.chazora = !!day.chazora;
+    today.material = PARTS.filter(function (p) { return b[p] && day[p]; }).map(function (p) { return { part: p, text: day[p] }; });
+    // The right answers never leave the server. After he submits he gets only his score, since others may not have taken it yet.
+    today.questions = entry ? [] : myQuestions(day, b).map(function (q) { return { i: q.i, part: q.part, q: q.q, options: q.options }; });
+  }
+  if (entry) today.entry = { date: entry.date, out: entry.out, inn: entry.inn, has: entry.has, right: entry.right, total: entry.total };
+  var ps = db.periods.filter(function (p) { return p.start <= now.date; }).map(function (p) { return stats(db, name, p, now.date); })
+    .filter(function (s) { return s.days; });
+  return { role: 'bochur', name: name, parts: PARTS.filter(function (p) { return b[p]; }), today: today, periods: ps, strip: dayStrip(db, name, ps[ps.length - 1], now), streak: streak(db, name, now.date),
+    entries: db.checkins.filter(function (c) { return c.name === name; }).sort(function (a, c) { return a.date < c.date ? -1 : a.date > c.date ? 1 : 0; })
+      .map(function (c) { return { id: c.id, date: c.date, out: c.out, inn: c.inn, has: c.has, right: c.right, total: c.total, note: c.note }; }) };
+}
+
+function staffView(db, now) {
+  var act = db.bochurim.filter(function (b) { return b.active; });
+  var ps = db.periods.filter(function (p) { return classDays(db, p.start, p.end).length || (p.start <= now.date && p.end >= now.date); });
+  return { role: 'staff', date: now.date, periods: ps, allPeriods: db.periods,
+    bochurim: act.map(function (b) {
+      var e = db.checkins.filter(function (c) { return c.name === b.name && c.date === now.date; }).pop() || null;
+      return { name: b.name, gemara: !!b.gemara, rashi: !!b.rashi, tosfos: !!b.tosfos, hasPw: !!b.hash, entry: e,
+        away: db.absent.some(function (a) { return a.name === b.name && a.date === now.date; }),
+        stats: ps.map(function (p) { return stats(db, b.name, p, now.date); }) };
+    }),
+    days: db.days };
+}
+
+function num(x, max) {
+  if (x === null || x === undefined || x === '') return null;
+  x = Number(x);
+  if (!(x >= 0 && x <= max) || x % 1) throw new Error('That score is out of range.');
+  return x;
+}
+function setPw(db, b, pw, sys) { b.salt = sys.random(); b.hash = sys.hash(b.salt, String(pw)); db.save('bochurim', b); }
+
+// who = {role:'bochur', name} or {role:'staff'}
+function handle(db, who, action, p, now, sys) {
+  if (who.role === 'bochur') {
+    var b = find(db.bochurim, 'name', who.name);
+    if (!b || !b.active) throw new Error('This name is no longer active. Speak to Rabbi Klein.');
+    if (action === 'submit') {
+      var day = find(db.days, 'date', now.date);
+      if (!day) throw new Error("Today's check-in isn't open yet.");
+      if (db.checkins.some(function (c) { return c.name === b.name && c.date === now.date; })) throw new Error('You already checked in today.');
+      if (!p.confirm) throw new Error('Please confirm that this is honest.');
+      var e = { id: now.date + '|' + b.name, date: now.date, name: b.name, out: day.chazora ? num(p.out, 5) : null, inn: day.chazora ? num(p.inn, 5) : null,
+        has: num(p.has, 10), answers: {}, note: String(p.note || '').slice(0, 500), ts: now.ts };
+      if (e.has === null || (day.chazora && (e.out === null || e.inn === null))) throw new Error('Please answer every question.');
+      myQuestions(day, b).forEach(function (q) {
+        if (p.answers[q.i] === undefined) throw new Error('Please answer every question.');
+        e.answers[q.i] = Number(p.answers[q.i]);
+      });
+      var g = gradeEntry(day, b, e.answers); e.right = g.right; e.total = g.total;
+      db.add('checkins', e);
+    } else if (action !== 'state') throw new Error('Not allowed.');
+    return bochurView(db, b.name, now);
+  }
+  if (who.role !== 'staff') throw new Error('Not allowed.');
+  var t = p && p.name ? find(db.bochurim, 'name', p.name) : null, extra = {};
+  if (action === 'bochur') return bochurView(db, p.name, now);
+  if (action === 'saveDay') {
+    if (!/^\d{4}-\d\d-\d\d$/.test(p.date)) throw new Error('Pick a date.');
+    var qs = (p.questions || []).filter(function (q) { return String(q.q).trim(); }).map(function (q) {
+      var keep = []; var correct = -1;
+      q.options.forEach(function (o, i) { if (String(o).trim()) { if (i === Number(q.correct)) correct = keep.length; keep.push(String(o).trim()); } });
+      if (keep.length < 2) throw new Error('Each question needs at least two answers.');
+      if (correct < 0) throw new Error('Mark the right answer for: ' + q.q);
+      return { part: PARTS.indexOf(q.part) >= 0 ? q.part : 'all', q: String(q.q).trim(), options: keep, correct: correct };
+    });
+    var d = { date: p.date, gemara: p.gemara || '', rashi: p.rashi || '', tosfos: p.tosfos || '', chazora: !!p.chazora, questions: qs };
+    db.save('days', d);
+    db.checkins.forEach(function (c) {          // fixing an answer key re-grades whoever already checked in
+      var cb = find(db.bochurim, 'name', c.name);
+      if (c.date !== p.date || !cb || !c.answers) return;
+      var g2 = gradeEntry(d, cb, c.answers);
+      if (g2.right !== c.right || g2.total !== c.total) { c.right = g2.right; c.total = g2.total; db.save('checkins', c); }
+    });
+  } else if (action === 'parts') { PARTS.forEach(function (k) { t[k] = !!p[k]; }); db.save('bochurim', t);
+  } else if (action === 'password') {
+    if (String(p.pw || '').length < 4) throw new Error('Use at least 4 characters.');
+    setPw(db, t, p.pw, sys);
+  } else if (action === 'passwordsAll') {
+    extra.passwords = db.bochurim.filter(function (b) { return b.active && !b.hash; }).map(function (b) { var pw = sys.pin(); setPw(db, b, pw, sys); return { name: b.name, pw: pw }; });
+  } else if (action === 'addBochur') {
+    var n = cleanName(p.newName);
+    if (!/^[^,]+, .+/.test(n)) throw new Error('Write it as Last, First.');
+    var old = db.bochurim.filter(function (b) { return nameKey(b.name) === nameKey(n); })[0];
+    if (old) { old.active = true; db.save('bochurim', old); }
+    else db.add('bochurim', { name: n, gemara: true, rashi: true, tosfos: true, active: true, salt: '', hash: '' });
+  } else if (action === 'remove') { t.active = false; db.save('bochurim', t);
+  } else if (action === 'away') {
+    var id = p.date + '|' + p.name;
+    if (find(db.absent, 'id', id)) db.del('absent', id); else db.add('absent', { id: id, date: p.date, name: p.name });
+  } else if (action === 'reopen') { db.checkins.filter(function (c) { return c.name === p.name && c.date === now.date; }).forEach(function (c) { db.del('checkins', c.id); });
+  } else if (action === 'addPeriod') {
+    if (!p.label || !p.start || !p.end || p.end < p.start) throw new Error('Fill in the name and both dates.');
+    db.save('periods', { label: p.label, start: p.start, end: p.end });
+  } else if (action !== 'state') throw new Error('Not allowed.');
+  var v = staffView(db, now); for (var k in extra) v[k] = extra[k];
+  return v;
+}
+
+function makeDb(data, onChange) {
+  var key = { bochurim: 'name', checkins: 'id', days: 'date', absent: 'id', periods: 'label' }, db = data;
+  db.add = function (t, r) { db[t].push(r); onChange && onChange(t, 'add', r[key[t]], r); };
+  db.save = function (t, r) {
+    for (var i = 0; i < db[t].length; i++) if (db[t][i][key[t]] === r[key[t]]) { db[t][i] = r; onChange && onChange(t, 'set', r[key[t]], r); return; }
+    db.add(t, r);
+  };
+  db.del = function (t, id) {
+    db[t] = db[t].filter(function (r) { return r[key[t]] !== id; }); onChange && onChange(t, 'del', id);
+  };
+  return db;
+}
+function nameList(db) { return db.bochurim.filter(function (b) { return b.active; }).map(function (b) { return b.name; }).sort(); }
+function login(db, name, pw, sys) {
+  var k = nameKey(name), b = db.bochurim.filter(function (x) { return x.active && nameKey(x.name) === k; })[0];
+  if (nameKey(name) === 'staff') return db.settings.staffHash && sys.hash(db.settings.staffSalt, String(pw)) === db.settings.staffHash ? { role: 'staff' } : null;
+  return b && b.hash && sys.hash(b.salt, String(pw)) === b.hash ? { role: 'bochur', name: b.name } : null;
+}
+// Chavrusa app: Google side. Run setup() once, then deploy as a web app.
+var SRC_FORM = 'FORM_ID';
+var SRC_CHECKINS = 'SHEET_ID';
+var TZ = 'America/Los_Angeles';
+var COLS = {
+  bochurim: ['name', 'gemara', 'rashi', 'tosfos', 'active', 'salt', 'hash'],
+  checkins: ['id', 'date', 'name', 'out', 'inn', 'has', 'right', 'total', 'answers', 'note', 'ts'],
+  days: ['date', 'gemara', 'rashi', 'tosfos', 'chazora', 'questions'],
+  absent: ['id', 'date', 'name'],
+  periods: ['label', 'start', 'end'],
+  settings: ['key', 'value']
+};
+var JSONS = { answers: 1, questions: 1 }, BOOLS = { gemara: 1, rashi: 1, tosfos: 1, active: 1, chazora: 1 }, NUMS = { out: 1, inn: 1, has: 1, right: 1, total: 1 };
+
+function sys_() {
+  return {
+    random: function () { return Utilities.getUuid(); },
+    pin: function () { return String(100000 + parseInt(Utilities.getUuid().replace(/-/g, '').slice(0, 8), 16) % 900000); },
+    hash: function (salt, pw) {
+      var h = salt + pw;
+      for (var i = 0; i < 100; i++) h = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + h, Utilities.Charset.UTF_8));
+      return h;
+    }
+  };
+}
+function now_() { var d = new Date(); return { date: Utilities.formatDate(d, TZ, 'yyyy-MM-dd'), ts: Utilities.formatDate(d, TZ, 'yyyy-MM-dd HH:mm:ss') }; }
+function ss_() { return SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('SHEET')); }
+
+function toRow_(t, r) {
+  return COLS[t].map(function (c) {
+    var v = r[c];
+    if (JSONS[c]) return v ? JSON.stringify(v) : '';
+    if (v === null || v === undefined) return '';
+    return typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v);
+  });
+}
+function fromRow_(t, a) {
+  var r = {};
+  COLS[t].forEach(function (c, i) {
+    var v = a[i];
+    if (JSONS[c]) v = v ? JSON.parse(v) : null;
+    else if (BOOLS[c] && (t === 'bochurim' || c === 'chazora')) v = v === 'yes';
+    else if (NUMS[c]) v = v === '' ? null : Number(v);
+    r[c] = v;
+  });
+  return r;
+}
+function writeAll_(ss, t, rows) {
+  var sh = ss.getSheetByName(t) || ss.insertSheet(t);
+  sh.clear();
+  sh.getRange(1, 1, sh.getMaxRows(), COLS[t].length).setNumberFormat('@');   // plain text, so nothing turns into a date or formula
+  var out = [COLS[t]].concat(rows.map(function (r) { return toRow_(t, r); }));
+  if (out.length > sh.getMaxRows()) { sh.insertRowsAfter(sh.getMaxRows(), out.length - sh.getMaxRows()); sh.getRange(1, 1, sh.getMaxRows(), COLS[t].length).setNumberFormat('@'); }
+  sh.getRange(1, 1, out.length, COLS[t].length).setValues(out);
+  sh.setFrozenRows(1);
+}
+function load_() {
+  var ss = ss_(), d = {};
+  Object.keys(COLS).forEach(function (t) {
+    d[t] = ss.getSheetByName(t).getDataRange().getDisplayValues().slice(1).filter(function (r) { return r[0]; }).map(function (r) { return fromRow_(t, r); });
+  });
+  var s = {}; d.settings.forEach(function (r) { s[r.key] = r.value; }); d.settings = s;
+  return makeDb(d, function (t, op, id, row) {
+    var sh = ss.getSheetByName(t), n = COLS[t].length;
+    if (op === 'add') {
+      var at = sh.getLastRow() + 1;
+      if (at > sh.getMaxRows()) sh.insertRowAfter(sh.getMaxRows());
+      sh.getRange(at, 1, 1, n).setNumberFormat('@').setValues([toRow_(t, row)]);
+      return;
+    }
+    var ids = sh.getRange(1, 1, sh.getLastRow(), 1).getDisplayValues();
+    for (var i = ids.length - 1; i > 0; i--) if (ids[i][0] === id) {
+      if (op === 'del') sh.deleteRow(i + 1); else { sh.getRange(i + 1, 1, 1, n).setValues([toRow_(t, row)]); return; }
+    }
+  });
+}
+
+// The page itself lives on GitHub and talks to this address. Nothing comes back without a valid sign-in.
+function doGet() { return ContentService.createTextOutput('Chavrusa app is running.'); }
+function doPost(e) {
+  var r, out;
+  try { r = JSON.parse(e.postData.contents); out = api(String(r.a), r.t, r.p); } catch (x) { out = { error: 'Something went wrong. Try again.' }; }
+  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function api(action, token, p) {
+  var cache = CacheService.getScriptCache(), sys = sys_();
+  p = p || {};
+  if (action === 'login') {
+    var k = 'bad' + Utilities.base64Encode(nameKey(p.name)).slice(0, 80), bad = Number(cache.get(k) || 0);
+    if (bad >= (nameKey(p.name) === 'staff' ? 40 : 6)) return { error: 'Too many tries. Wait 10 minutes and try again.' };
+    var who = login(load_(), p.name, p.pw, sys);
+    if (!who) { cache.put(k, String(bad + 1), 600); return { error: 'That name and password don\'t match.' }; }
+    cache.remove(k);
+    var tk = Utilities.getUuid() + Utilities.getUuid();
+    cache.put('t' + tk, JSON.stringify(who), 21600);
+    return { token: tk, state: handle(load_(), who, 'state', {}, now_(), sys) };
+  }
+  if (action === 'names') {      // the sign-in list: names only, nothing else
+    var list = cache.get('names');
+    if (!list) { list = JSON.stringify(nameList(load_())); cache.put('names', list, 21600); }
+    return { names: JSON.parse(list) };
+  }
+  if (action === 'logout') { cache.remove('t' + token); return {}; }
+  var w = token && cache.get('t' + token);
+  if (!w) return { error: 'Please sign in again.', signedOut: true };
+  var reads = action === 'state' || action === 'bochur', lock = LockService.getScriptLock();
+  if (!reads) lock.waitLock(25000);
+  try {
+    var res = handle(load_(), JSON.parse(w), action, p, now_(), sys);
+    SpreadsheetApp.flush();
+    if (action === 'addBochur' || action === 'remove') cache.remove('names');
+    return { state: res };
+  } catch (e) { return { error: e.message }; }
+  finally { if (!reads) lock.releaseLock(); }
+}
+
+// ---- one-time setup: copies the form's names, all entries and the week ranges. The originals are only read. ----
+function setup() {
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty('SHEET')) throw new Error('Already set up. The data is in sheet ' + props.getProperty('SHEET'));
+  var sys = sys_(), day = function (d) { return Utilities.formatDate(d, TZ, 'yyyy-MM-dd'); };
+  var names = [];
+  FormApp.openById(SRC_FORM).getItems(FormApp.ItemType.LIST).forEach(function (i) {
+    if (/name/i.test(i.getTitle())) names = i.asListItem().getChoices().map(function (c) { return cleanName(c.getValue()); });
+  });
+  if (!names.length) throw new Error('Could not read the names from the form.');
+  var src = SpreadsheetApp.openById(SRC_CHECKINS), n = function (x) { return x === '' ? null : Number(x); };
+  var checkins = src.getSheetByName('Form Responses 1').getDataRange().getValues().slice(1).filter(function (r) { return r[0] instanceof Date && r[1]; }).map(function (r, i) {
+    var q = /^\s*(\d+)\s*\/\s*(\d+)/.exec(String(r[5]));
+    return { id: 'form' + (i + 2), date: day(r[0]), name: cleanName(r[1]), out: n(r[2]), inn: n(r[3]), has: n(r[4]),
+      right: q ? Number(q[1]) : Number(r[5]) || 0, total: 2, answers: null, note: String(r[10] || ''), ts: Utilities.formatDate(r[0], TZ, 'yyyy-MM-dd HH:mm:ss') };
+  });
+  dropDeadQuizzes(checkins);
+  var periods = src.getSheetByName('Date_Ranges').getDataRange().getValues().slice(1).filter(function (r) { return r[1] instanceof Date; })
+    .map(function (r) { return { label: String(r[0]), start: day(r[1]), end: day(r[2]) }; });
+  var pw = sys.pin(), salt = sys.random(), ss = SpreadsheetApp.create('Chavrusa App Data');
+  var d = { checkins: checkins, periods: periods, days: [], absent: [],
+    bochurim: names.map(function (x) { return { name: x, gemara: true, rashi: true, tosfos: true, active: true, salt: '', hash: '' }; }),
+    settings: [{ key: 'staffSalt', value: salt }, { key: 'staffHash', value: sys.hash(salt, pw) }] };
+  Object.keys(COLS).forEach(function (t) { writeAll_(ss, t, d[t]); });
+  props.setProperty('SHEET', ss.getId());
+  console.log('Done: ' + names.length + ' names, ' + checkins.length + ' check-ins. Sign in with the name "staff" and password ' + pw);
+}
