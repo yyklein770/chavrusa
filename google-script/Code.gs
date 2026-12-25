@@ -98,7 +98,6 @@ function bochurView(db, name, now) {
   var today = { date: now.date, open: !!day, entry: entry, away: db.absent.some(function (a) { return a.name === name && a.date === now.date; }) };
   if (day) {
     today.chazora = !!day.chazora;
-    today.material = PARTS.filter(function (p) { return b[p] && day[p]; }).map(function (p) { return { part: p, text: day[p] }; });
     // The right answers never leave the server. After he submits he gets only his score, since others may not have taken it yet.
     today.questions = entry ? [] : myQuestions(day, b).map(function (q) { return { i: q.i, part: q.part, q: q.q, options: q.options }; });
   }
