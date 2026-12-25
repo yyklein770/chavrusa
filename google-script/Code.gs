@@ -168,7 +168,7 @@ function handle(db, who, action, p, now, sys) {
     setPw(db, t, p.pw, sys);
   } else if (action === 'clearPassword') { t.salt = ''; t.hash = ''; db.save('bochurim', t);   // next time he signs in he picks a new one
   } else if (action === 'staffPassword') {
-    if (String(p.pw || '').length < 8) throw new Error('Use at least 8 characters.');
+    if (String(p.pw || '').length < 4) throw new Error('Use at least 4 characters.');
     var salt = sys.random(); db.setSetting('staffSalt', salt); db.setSetting('staffHash', sys.hash(salt, String(p.pw))); db.setSetting('staffTemp', '');
   } else if (action === 'addBochur') {
     var n = cleanName(p.newName);
@@ -315,9 +315,10 @@ function api(action, token, p) {
   p = p || {};
   if (action === 'login') {
     var k = 'bad' + Utilities.base64Encode(nameKey(p.name)).slice(0, 80), bad = Number(cache.get(k) || 0);
-    if (bad >= (nameKey(p.name) === 'staff' ? 40 : 6)) return { error: 'Too many tries. Wait 10 minutes and try again.' };
+    var staff = nameKey(p.name) === 'staff';
+    if (bad >= (staff ? 15 : 6)) return { error: 'Too many tries. Wait ' + (staff ? 30 : 10) + ' minutes and try again.' };
     var who = login(load_(), p.name, p.pw, sys);
-    if (!who) { cache.put(k, String(bad + 1), 600); return { error: 'That name and password don\'t match.' }; }
+    if (!who) { cache.put(k, String(bad + 1), staff ? 1800 : 600); return { error: 'That name and password don\'t match.' }; }
     cache.remove(k);
     return start_(cache, who, handle(load_(), who, 'state', {}, now_(), sys));
   }
