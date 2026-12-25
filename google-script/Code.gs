@@ -366,6 +366,8 @@ function summary_(ss, db, now) {      // same cells as the old Summary tab: pick
   sh.getRange('A1:Q5').setFontWeight('bold'); sh.setFrozenRows(5);
 }
 function fresh_(db, now) { if (PropertiesService.getScriptProperties().getProperty('GRADED') !== now.date) grades_(db, now); }   // first visit each day settles yesterday's missed logs
+// Run this by hand any time to rebuild the Grades, Summary and Date_Ranges tabs
+function aRefreshGrades() { grades_(load_(), now_()); }
 function start_(cache, who, state) {
   var tk = Utilities.getUuid() + Utilities.getUuid();
   cache.put('t' + tk, JSON.stringify(who), 21600);
