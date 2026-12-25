@@ -1,4 +1,5 @@
 // Chavrusa app: all the rules live here. The live app (Code.gs) and the preview both run this same file.
+var NO_FREE_MISS = '2026-12-13';   // from Week 13-14 every missed log costs 10. Earlier weeks keep the old rule (first one free).
 var PARTS = ['gemara', 'rashi', 'tosfos'];
 
 function nameKey(s) {
@@ -24,13 +25,19 @@ function dropDeadQuizzes(rows) {
   return rows;
 }
 
+// Whole-number points that always add up to the total
+function points(raw, total) {
+  var f = raw.map(Math.floor), left = total - f.reduce(function (a, b) { return a + b; }, 0);
+  raw.map(function (x, i) { return [x - f[i], i]; }).sort(function (a, b) { return b[0] - a[0]; }).forEach(function (x) { if (left > 0 && raw[x[1]] > 0) { f[x[1]]++; left--; } });
+  return f;
+}
 function classDays(db, from, to) {
   var s = {};
   db.checkins.forEach(function (c) { if (c.date >= from && c.date <= to) s[c.date] = 1; });
   return Object.keys(s).sort();
 }
 
-// Same math as the Summary tab: Outside 25%, Inside 25%, Hasmoda 50%, then -10 per missed log, first one free.
+// Same math as the Summary tab: Outside 25%, Inside 25%, Hasmoda 50%, then -10 per missed log.
 function stats(db, name, p, today) {
   var days = classDays(db, p.start, p.end);
   var mine = db.checkins.filter(function (c) { return c.name === name && c.date >= p.start && c.date <= p.end; });
@@ -43,10 +50,14 @@ function stats(db, name, p, today) {
   var w = 0, sum = 0;
   [[out, 1], [inn, 1], [has, 2]].forEach(function (x) { if (x[0] !== null) { w += x[1]; sum += x[0] * x[1]; } });
   var grade = w ? sum / w : null;
+  var K = [['has', has, 2], ['out', out, 1], ['inn', inn, 1]].filter(function (x) { return x[1] !== null; });
+  var got = points(K.map(function (x) { return x[1] * x[2] / w; }), rnd(grade) || 0);
   var missed = days.filter(function (d) { return !logged[d] && !away[d] && d !== today; }).length;
-  var cut = 10 * Math.max(0, missed - 1);
+  var cut = 10 * (p.start >= NO_FREE_MISS ? missed : Math.max(0, missed - 1));
   return { label: p.label, start: p.start, end: p.end, out: rnd(out), inn: rnd(inn), has: rnd(has), hach: rnd(hach),
-    grade: rnd(grade), days: days.length, logged: Object.keys(logged).length, missed: missed, cut: cut,
+    grade: rnd(grade), pts: K.map(function (x, i) { return { k: x[0], got: got[i], max: Math.round(100 * x[2] / w) }; }),
+    share: grade === null ? null : [(has === null ? grade : has) / 2, (out === null ? grade : out) / 4, (inn === null ? grade : inn) / 4],
+    avgs: [avg(mine.map(function (c) { return c.out; })), avg(mine.map(function (c) { return c.inn; })), avg(mine.map(function (c) { return c.has; })), hach === null ? null : hach / 50], days: days.length, logged: Object.keys(logged).length, missed: missed, cut: cut,
     final: grade === null ? null : Math.round(Math.max(0, grade - cut)),
     hasFinal: has === null ? null : Math.round(Math.max(0, has - cut)) };
 }
@@ -94,6 +105,14 @@ function bochurView(db, name, now) {
   if (entry) today.entry = { date: entry.date, out: entry.out, inn: entry.inn, has: entry.has, right: entry.right, total: entry.total };
   var ps = db.periods.filter(function (p) { return p.start <= now.date; }).map(function (p) { return stats(db, name, p, now.date); })
     .filter(function (s) { return s.days; });
+  if (entry && ps.length && ps[ps.length - 1].end >= now.date) {      // his two-week grade without today, next to the one with today
+    var cur = ps[ps.length - 1], was = stats({ checkins: db.checkins.filter(function (c) { return !(c.name === name && c.date === now.date); }), absent: db.absent }, name, cur, now.date);
+    if (was.final !== null) {
+      var best = null, up = cur.final - was.final;
+      cur.pts.forEach(function (x) { var o = was.pts.filter(function (y) { return y.k === x.k && y.max === x.max; })[0], d = o ? x.got - o.got : 0; if (d * up > 0 && (!best || Math.abs(d) > Math.abs(best.d))) best = { k: x.k, d: d }; });
+      today.moved = { from: was.final, to: cur.final, part: best && best.k };
+    }
+  }
   return { role: 'bochur', name: name, parts: PARTS.filter(function (p) { return b[p]; }), today: today, periods: ps, strip: dayStrip(db, name, ps[ps.length - 1], now), streak: streak(db, name, now.date),
     entries: db.checkins.filter(function (c) { return c.name === name; }).sort(function (a, c) { return a.date < c.date ? -1 : a.date > c.date ? 1 : 0; })
       .map(function (c) { return { id: c.id, date: c.date, out: c.out, inn: c.inn, has: c.has, right: c.right, total: c.total, note: c.note }; }) };
@@ -220,6 +239,19 @@ function login(db, name, pw, sys) {
   if (nameKey(name) === 'staff') return db.settings.staffHash && sys.hash(db.settings.staffSalt, String(pw)) === db.settings.staffHash ? { role: 'staff' } : null;
   return b && b.hash && sys.hash(b.salt, String(pw)) === b.hash ? { role: 'bochur', name: b.name } : null;
 }
+// One row per bochur for each two weeks. Columns I to Q sit exactly where the old Summary tab had them.
+var GRADE_COLS = ['Weeks', 'Start', 'End', 'Name', 'Chazora - Outside (5)', 'Chazora - Inside (5)', 'Hasmoda (10)', 'Hachona Quiz Score (2)', 'Chazora - Outside %', 'Chazora - Inside %', 'Hasmoda %', 'Hachona Quiz Score %',
+  'Total Chavrusa Grade', 'Days logged', 'Days not logged (away days not counted)', 'Chavrusa after -10 per missed log', 'Hasmoda after -10 per missed log', 'Class days', 'Updated'];
+function gradeRows(db, now) {
+  var rows = [], v = function (x) { return x === null ? '' : Math.round(x * 100) / 100; };
+  db.periods.forEach(function (p) {
+    db.bochurim.filter(function (b) { return b.active; }).sort(function (a, b) { return a.name < b.name ? -1 : 1; }).forEach(function (b) {
+      var s = stats(db, b.name, p, now.date);
+      if (s.logged) rows.push([p.label, p.start, p.end, b.name].concat(s.avgs.map(v), [v(s.out), v(s.inn), v(s.has), v(s.hach), v(s.grade), s.logged, s.missed, v(s.final), v(s.hasFinal), s.days, now.ts]));
+    });
+  });
+  return rows;
+}
 // Chavrusa app: Google side. Run setup() once, then deploy as a web app.
 var SRC_FORM = 'FORM_ID';
 var SRC_CHECKINS = 'SHEET_ID';
@@ -305,6 +337,35 @@ function doPost(e) {
   return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
 }
 
+// Keeps the Grades, Summary and Date_Ranges tabs up to date. A problem here never stops a check-in.
+function grades_(db, now) {
+  try {
+    var ss = ss_(), rows = gradeRows(db, now), put = function (name, head, body) {
+      var sh = ss.getSheetByName(name) || ss.insertSheet(name), all = [head].concat(body);
+      if (all.length > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), all.length - sh.getMaxRows());
+      sh.clearContents(); sh.getRange(1, 1, all.length, head.length).setValues(all); sh.setFrozenRows(1);
+    };
+    put('Grades', GRADE_COLS, rows);
+    put('Date_Ranges', ['Label', 'Start Date', 'End Date'], db.periods.map(function (p) { return [p.label, p.start, p.end]; }));
+    if (!ss.getSheetByName('Summary')) summary_(ss, db, now);
+    PropertiesService.getScriptProperties().setProperty('GRADED', now.date);
+  } catch (e) { console.error('grades: ' + e.message); }
+}
+function summary_(ss, db, now) {      // same cells as the old Summary tab: pick the weeks in B1
+  var sh = ss.insertSheet('Summary'), cur = db.periods.filter(function (p) { return p.start <= now.date; }).pop() || db.periods[0], pick = 'Grades!$A$2:$A=$B$1';
+  sh.getRange('B1').setValue(cur.label).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInRange(ss.getSheetByName('Date_Ranges').getRange('A2:A200'), true).build());
+  [['A2', 'Start Date'], ['A3', 'End Date'], ['N2', 'Days the form was used:'], ['C4', 'Average Grades'], ['I4', 'Average Percentages']].forEach(function (x) { sh.getRange(x[0]).setValue(x[1]); });
+  sh.getRange('B2').setFormula('=VLOOKUP(B1, Date_Ranges!A:C, 2, FALSE)').setNumberFormat('m/d/yyyy');
+  sh.getRange('B3').setFormula('=VLOOKUP(B1, Date_Ranges!A:C, 3, FALSE)').setNumberFormat('m/d/yyyy');
+  sh.getRange('O2').setFormula('=IFERROR(INDEX(FILTER(Grades!$R$2:$R, ' + pick + '), 1), 0)');
+  sh.getRange('B5:F5').setValues([['Name'].concat(GRADE_COLS.slice(4, 8))]);
+  sh.getRange('H5:Q5').setValues([['Name'].concat(GRADE_COLS.slice(8, 17))]);
+  sh.getRange('B6').setFormula('=IFERROR(FILTER(Grades!$D$2:$H, ' + pick + '), "")');
+  sh.getRange('H6').setFormula('=IFERROR(FILTER(Grades!$D$2:$D, ' + pick + '), "")');
+  sh.getRange('I6').setFormula('=IFERROR(FILTER(Grades!$I$2:$Q, ' + pick + '), "")');
+  sh.getRange('A1:Q5').setFontWeight('bold'); sh.setFrozenRows(5);
+}
+function fresh_(db, now) { if (PropertiesService.getScriptProperties().getProperty('GRADED') !== now.date) grades_(db, now); }   // first visit each day settles yesterday's missed logs
 function start_(cache, who, state) {
   var tk = Utilities.getUuid() + Utilities.getUuid();
   cache.put('t' + tk, JSON.stringify(who), 21600);
@@ -320,7 +381,8 @@ function api(action, token, p) {
     var who = login(load_(), p.name, p.pw, sys);
     if (!who) { cache.put(k, String(bad + 1), staff ? 1800 : 600); return { error: 'That name and passcode don\'t match.' }; }
     cache.remove(k);
-    return start_(cache, who, handle(load_(), who, 'state', {}, now_(), sys));
+    var d1 = load_(), n1 = now_(); fresh_(d1, n1);
+    return start_(cache, who, handle(d1, who, 'state', {}, n1, sys));
   }
   if (action === 'names') {      // the sign-in list: names only, nothing else
     var list = cache.get('names');
@@ -342,7 +404,8 @@ function api(action, token, p) {
   var reads = action === 'state' || action === 'bochur', lock = LockService.getScriptLock();
   if (!reads) lock.waitLock(25000);
   try {
-    var res = handle(load_(), JSON.parse(w), action, p, now_(), sys);
+    var d2 = load_(), n2 = now_(), res = handle(d2, JSON.parse(w), action, p, n2, sys);
+    if (reads) fresh_(d2, n2); else if (!/assword|parts/.test(action)) grades_(d2, n2);
     SpreadsheetApp.flush();
     if (/^(addBochur|remove|password|clearPassword)$/.test(action)) cache.remove('names');
     return { state: res };
