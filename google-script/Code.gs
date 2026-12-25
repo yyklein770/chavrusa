@@ -67,7 +67,7 @@ function dayStrip(db, name, p, now) {
   if (!p) return [];
   return classDays(db, p.start, p.end).map(function (d) {
     var c = db.checkins.filter(function (x) { return x.name === name && x.date === d; }).pop();
-    return { date: d, has: c ? c.has : null, out: c ? c.out : null, inn: c ? c.inn : null, right: c ? c.right : null, total: c ? c.total : null, state: c ? 'in' : db.absent.some(function (a) { return a.name === name && a.date === d; }) ? 'away' : d === now.date ? 'open' : 'missed' };
+    return { date: d, id: c ? c.id : null, edited: !!(c && c.said), has: c ? c.has : null, out: c ? c.out : null, inn: c ? c.inn : null, right: c ? c.right : null, total: c ? c.total : null, state: c ? 'in' : db.absent.some(function (a) { return a.name === name && a.date === d; }) ? 'away' : d === now.date ? 'open' : 'missed' };
   });
 }
 
@@ -101,7 +101,7 @@ function bochurView(db, name, now) {
     // The right answers never leave the server. After he submits he gets only his score, since others may not have taken it yet.
     today.questions = entry ? [] : myQuestions(day, b).map(function (q) { return { i: q.i, part: q.part, q: q.q, options: q.options }; });
   }
-  if (entry) today.entry = { date: entry.date, out: entry.out, inn: entry.inn, has: entry.has, right: entry.right, total: entry.total };
+  if (entry) today.entry = { date: entry.date, out: entry.out, inn: entry.inn, has: entry.has, right: entry.right, total: entry.total, edited: !!entry.said };
   var ps = db.periods.filter(function (p) { return p.start <= now.date; }).map(function (p) { return stats(db, name, p, now.date); })
     .filter(function (s) { return s.days; });
   if (entry && ps.length && ps[ps.length - 1].end >= now.date) {      // his two-week grade without today, next to the one with today
@@ -114,7 +114,7 @@ function bochurView(db, name, now) {
   }
   return { role: 'bochur', name: name, parts: PARTS.filter(function (p) { return b[p]; }), today: today, periods: ps, strip: dayStrip(db, name, ps[ps.length - 1], now), streak: streak(db, name, now.date),
     entries: db.checkins.filter(function (c) { return c.name === name; }).sort(function (a, c) { return a.date < c.date ? -1 : a.date > c.date ? 1 : 0; })
-      .map(function (c) { return { id: c.id, date: c.date, out: c.out, inn: c.inn, has: c.has, right: c.right, total: c.total, note: c.note }; }) };
+      .map(function (c) { return { id: c.id, date: c.date, out: c.out, inn: c.inn, has: c.has, right: c.right, total: c.total, note: c.note, edited: !!c.said }; }) };
 }
 
 function staffView(db, now) {
@@ -162,7 +162,11 @@ function handle(db, who, action, p, now, sys) {
   }
   if (who.role !== 'staff') throw new Error('Not allowed.');
   var t = p && p.name ? find(db.bochurim, 'name', p.name) : null, extra = {};
-  if (action === 'bochur') return bochurView(db, p.name, now);
+  if (action === 'bochur') {
+    var bv = bochurView(db, p.name, now); bv.said = {};
+    db.checkins.forEach(function (c) { if (c.name === p.name && c.said) bv.said[c.id] = c.said; });      // what he wrote himself, for staff only
+    return bv;
+  }
   if (action === 'saveDay') {
     if (!/^\d{4}-\d\d-\d\d$/.test(p.date)) throw new Error('Pick a date.');
     var qs = (p.questions || []).filter(function (q) { return String(q.q).trim(); }).map(function (q) {
@@ -176,7 +180,7 @@ function handle(db, who, action, p, now, sys) {
     db.save('days', d);
     db.checkins.forEach(function (c) {          // fixing an answer key re-grades whoever already checked in
       var cb = find(db.bochurim, 'name', c.name);
-      if (c.date !== p.date || !cb || !c.answers) return;
+      if (c.date !== p.date || !cb || !c.answers || c.said) return;      // a grade changed by hand stays
       var g2 = gradeEntry(d, cb, c.answers);
       if (g2.right !== c.right || g2.total !== c.total) { c.right = g2.right; c.total = g2.total; db.save('checkins', c); }
     });
@@ -198,6 +202,23 @@ function handle(db, who, action, p, now, sys) {
   } else if (action === 'away') {
     var id = p.date + '|' + p.name;
     if (find(db.absent, 'id', id)) db.del('absent', id); else db.add('absent', { id: id, date: p.date, name: p.name });
+  } else if (action === 'edit') {
+    var x = db.checkins.filter(function (c) { return c.name === p.name && (p.id ? c.id === p.id : c.date === p.date); }).pop();
+    if (!t || !/^\d{4}-\d\d-\d\d$/.test(p.date) || p.date > now.date) throw new Error('Pick a day that already happened.');
+    var hs = num(p.has, 10), ou = num(p.out, 5), nn = num(p.inn, 5);
+    if (hs === null) throw new Error('Choose a Hasmoda score.');
+    if (!x) db.add('checkins', { id: p.date + '|' + p.name, date: p.date, name: p.name, out: ou, inn: nn, has: hs, right: 0, total: 0, answers: null, note: '', ts: now.ts, said: { none: true } });
+    else {
+      if (!x.said) x.said = { out: x.out, inn: x.inn, has: x.has, right: x.right };      // keep his own numbers the first time
+      x.out = ou; x.inn = nn; x.has = hs; if (x.total) x.right = num(p.right, x.total) || 0;
+      db.save('checkins', x);
+    }
+  } else if (action === 'unedit') {
+    var u = db.checkins.filter(function (c) { return c.id === p.id && c.name === p.name; })[0];
+    if (u && u.said) {
+      if (u.said.none) db.del('checkins', u.id);
+      else { ['out', 'inn', 'has', 'right'].forEach(function (k) { u[k] = u.said[k]; }); u.said = null; db.save('checkins', u); }
+    }
   } else if (action === 'reopen') { db.checkins.filter(function (c) { return c.name === p.name && c.date === now.date; }).forEach(function (c) { db.del('checkins', c.id); });
   } else if (action === 'addPeriod') {
     if (!p.label || !p.start || !p.end || p.end < p.start) throw new Error('Fill in the name and both dates.');
@@ -257,13 +278,13 @@ var SRC_CHECKINS = 'SHEET_ID';
 var TZ = 'America/Los_Angeles';
 var COLS = {
   bochurim: ['name', 'gemara', 'rashi', 'tosfos', 'active', 'salt', 'hash'],
-  checkins: ['id', 'date', 'name', 'out', 'inn', 'has', 'right', 'total', 'answers', 'note', 'ts'],
+  checkins: ['id', 'date', 'name', 'out', 'inn', 'has', 'right', 'total', 'answers', 'note', 'ts', 'said'],
   days: ['date', 'gemara', 'rashi', 'tosfos', 'chazora', 'questions'],
   absent: ['id', 'date', 'name'],
   periods: ['label', 'start', 'end'],
   settings: ['key', 'value']
 };
-var JSONS = { answers: 1, questions: 1 }, BOOLS = { gemara: 1, rashi: 1, tosfos: 1, active: 1, chazora: 1 }, NUMS = { out: 1, inn: 1, has: 1, right: 1, total: 1 };
+var JSONS = { said: 1, answers: 1, questions: 1 }, BOOLS = { gemara: 1, rashi: 1, tosfos: 1, active: 1, chazora: 1 }, NUMS = { out: 1, inn: 1, has: 1, right: 1, total: 1 };
 
 function sys_() {
   return {
@@ -344,6 +365,7 @@ function grades_(db, now) {
       if (all.length > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), all.length - sh.getMaxRows());
       sh.clearContents(); sh.getRange(1, 1, all.length, head.length).setValues(all); sh.setFrozenRows(1);
     };
+    ss.getSheetByName('checkins').getRange('L1').setValue('said');
     put('Grades', GRADE_COLS, rows);
     put('Date_Ranges', ['Label', 'Start Date', 'End Date'], db.periods.map(function (p) { return [p.label, p.start, p.end]; }));
     if (!ss.getSheetByName('Summary')) summary_(ss, db, now);
