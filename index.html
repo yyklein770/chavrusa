@@ -73,7 +73,7 @@ html.start{background:#1557c9}.gate{min-height:88svh;display:flex;flex-direction
 #vt{margin:0;font-size:24px;line-height:1.32;font-weight:700;letter-spacing:-.018em}.vw{min-height:24px;color:#b7c4e0;font-size:16px}.vyes{display:flex;align-items:center;gap:16px;padding:14px 16px;border-radius:18px;background:rgba(255,255,255,.1);font-size:20px;font-weight:700;color:#8b9abb}.ready .vyes{background:#fff;color:var(--ink);cursor:pointer}.vyes input{width:28px;height:28px;margin:0}
 #vow .go:disabled{background:rgba(255,255,255,.14);color:#93a3c4;opacity:1}#vow .plain{color:#c3cfe8}#vow .err{color:#ffb4aa;margin:0}
 button.go.wait{background:#aab4c6}
-.say{font-size:19px;font-weight:600;line-height:1.3;margin-top:6px}
+.say small{display:block;font-size:17px;font-weight:500;line-height:1.35;margin-top:4px;color:var(--ink)}.say{font-size:19px;font-weight:600;line-height:1.3;margin-top:6px}
 </style></head><body>
 <div id="app"></div>
 <script>
@@ -147,8 +147,8 @@ function scale(k,title,help,max,a,b){var o='';for(var i=0;i<=max;i++)o+='<button
   return '<div class="card" id="q-'+k+'"><h2>'+title+'</h2><div class="say">'+help+'</div><div class="scale" role="group" aria-label="'+title+'" style="grid-template-columns:repeat('+(max>5?'auto-fit,minmax(46px,1fr)':'6,1fr')+')">'+o+'</div><div class="ends"><span>0: '+a+'</span><span>'+max+': '+b+'</span></div></div>'}
 function pick(k,i,b){F[k]=i;[].forEach.call(b.parentNode.children,function(x){x.setAttribute('aria-pressed',x===b)});changed()}
 function checkin(t){F.answers=F.answers||{};
-  return '<div class="prog" id="prog"></div>'+(t.chazora?scale('out','Chazora: Outside','Everything we learned yesterday',5,'none of it','all of it')+
-  scale('inn','Chazora: Inside','Everything we learned yesterday',5,'none of it','all of it'):'')+
+  return '<div class="prog" id="prog"></div>'+(t.chazora?scale('out','Chazora: Outside','Everything we learned yesterday<small>Gemara, Rashi, Tosfos, Meforshim and Background</small>',5,'none of it','all of it')+
+  scale('inn','Chazora: Inside','Everything we learned yesterday<small>Reading from the Gemara, Rashi and Tosfos you\'re responsible for</small>',5,'none of it','all of it'):'')+
   scale('has','Hasmoda','How much of Chavrusa time did you learn?',10,'not at all','all the time')+
   (t.questions.length?'<div class="card"><h2>Hachona</h2>'+t.questions.map(function(q,n){return'<fieldset class="hq" id="q-h'+q.i+'"><legend dir="auto"><b>'+(n+1)+'. '+h(q.q)+'</b></legend>'+q.options.map(function(o,i){return'<label class="opt"><input type="radio" name="q'+q.i+'" onchange="F.answers['+q.i+']='+i+';changed()"'+(F.answers[q.i]===i?' checked':'')+'><span dir="auto">'+h(o)+'</span></label>'}).join('')+'</fieldset>'}).join('')+'</div>':'')+
   '<div class="card"><label class="f"><span>Note (only if needed)</span><input dir="auto" value="'+h(F.note)+'" oninput="F.note=this.value" placeholder="For example, if you were excused"></label></div><p id="err" class="err" role="alert"></p><button class="go wide" id="sub" onclick="send(this)">Submit</button><dialog id="vow" aria-labelledby="vt" onclose="clearInterval(vt)"><div class="vin"><p id="vt">I confirm that I completed this Chavrusa <span style="white-space:nowrap">Check-In</span> honestly and to the best of my knowledge.</p><div class="vw" aria-live="polite"></div><label class="vyes"><input type="checkbox" onchange="F.confirm=this.checked;document.querySelector(\'#vow .go\').disabled=!this.checked"><span>Yes</span></label><p class="err" role="alert"></p><button class="go wide" disabled onclick="vowSend(this)">Confirm and submit</button><button class="plain" onclick="document.getElementById(\'vow\').close()">Go back</button></div></dialog>'}
