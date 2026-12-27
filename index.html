@@ -97,6 +97,10 @@ button.go.wait{background:#aab4c6}
 @media(min-width:1000px){.desk~.tabs{left:276px;right:0;bottom:0;width:auto;transform:none;justify-content:center;gap:10px;padding:10px 30px;border-radius:0;background:#fff;box-shadow:none;border-top:1px solid var(--line)}.desk~.tabs button{flex:0 1 210px;display:flex;align-items:center;justify-content:center;gap:10px;min-height:52px;font-size:17px;font-weight:600;border-radius:14px}.desk~.tabs button:hover{background:var(--fill)}.desk~.tabs button[aria-pressed=true]{background:var(--blue);color:#fff}.desk~#sav,#sav{bottom:92px}}
 .dw{position:relative}.aw1{position:absolute;right:4px;top:50%;transform:translateY(-50%);min-height:30px;padding:3px 11px;font-size:13px;background:#fff;color:var(--blue);border-radius:9px}.sr .wsel{font-size:16px!important;min-height:44px;min-width:0;max-width:100%}.sr:has(.wsel){align-items:center;flex-wrap:wrap;gap:8px 14px}@media(max-width:600px){.sr .wsel{width:100%!important}}
 .ch{display:inline-block;min-width:58px;text-align:center;border-radius:99px;padding:3px 10px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}.ch.gr,.clsp .t-gr{background:#d3efdb;color:#12602f}.ch.rd,.clsp .t-rd{background:#f8d9d6;color:#a81f16}.ch.yl,.clsp .t-yl{background:#fcecb0;color:#6b4e00}
+.rt{display:flex;justify-content:space-between;align-items:center;gap:14px}.rt h2{margin-bottom:2px}.big{font-size:44px;line-height:1;letter-spacing:-.03em;color:var(--blue)}.rg .tiles{margin-top:14px}.tile small{font-size:14px;font-weight:500;color:var(--mut)}.heb{font-size:21px;line-height:1.75;margin:6px 0 10px;font-family:Assistant,Inter,sans-serif;font-weight:500}.heb.one{font-size:22px;font-weight:700;margin:2px 0 8px}.src{font-size:13px;font-weight:600;color:var(--blue)}.ti{padding:16px 0;border-top:1px solid var(--line)}.say+.ti{border-top:0;padding-top:8px}.ti textarea{width:100%}.tw{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:0 18px}.tw .ti{border-top:0;padding:10px 0}#tprog{font-weight:600}
+.rtop{justify-content:flex-end}.rtop .wsel{font-size:16px!important;min-height:44px;min-width:0;max-width:100%}.ir{display:grid;grid-template-columns:104px 1fr;gap:8px;align-items:start;margin-bottom:10px}.ir select{font-size:15px!important;padding:12px 8px!important}.ir textarea,.ir input{font-size:18px;line-height:1.6;width:100%}.iw{display:grid;gap:0 16px;grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
+.rl td b.low{color:var(--bad)}.rl td b.hi{color:var(--blue)}.rl{overflow-x:auto}.card>.rt+.tiles{margin-top:16px}@media(max-width:999px){.rs{display:block}}@media(max-width:600px){.rl{padding-left:14px;padding-right:14px}.rl table{min-width:0!important;width:100%}.rl th,.rl td{padding:8px 3px!important;white-space:normal}.rl th{font-size:12px!important}.rl th:first-child,.rl td:first-child{position:static}.rl .plain{padding:4px 6px;font-size:14px}.rl .st{display:inline-block;white-space:nowrap}.wrap>.rtop{margin-bottom:12px}.rtop .wsel{flex:1}.gm button{min-width:42px;padding:9px 8px}}.st.in{background:var(--tint);color:var(--blue)}.gtop{display:flex;justify-content:space-between;align-items:center;gap:14px}.gtop h2{margin-bottom:2px}.gt{text-align:right}.gt b{display:block;font-size:40px;line-height:1;letter-spacing:-.03em;color:var(--blue);font-variant-numeric:tabular-nums}.gt span{font-size:14px;color:var(--mut)}.gi{padding:14px 0;border-top:1px solid var(--line)}h2+.gi{border-top:0;padding-top:4px}.his{background:#fff;border-radius:14px;padding:12px 14px;margin:0;font-size:17px;line-height:1.5;overflow-wrap:anywhere;white-space:pre-wrap}.gm{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}.gm input{width:76px!important;text-align:center;font-weight:700;font-size:20px!important}.gm span{color:var(--mut);margin-right:6px}.gm button{min-width:46px;padding:9px 10px}
+.gw{display:grid;grid-template-columns:minmax(110px,1fr) 2fr 168px;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}h2+.gw{border-top:0}.gw b{display:block;font-size:20px}.gw .his{padding:9px 12px}@media(max-width:600px){.gw{grid-template-columns:1fr 1fr}.gw .seg{grid-column:1/-1}.rl th,.rl td{padding-left:5px;padding-right:5px}}
 </style></head><body>
 <div id="app"></div>
 <script>
@@ -217,7 +221,7 @@ function bochurView(db, name, now) {
       today.moved = { from: was.final, to: cur.final, part: best && best.k };
     }
   }
-  return { role: 'bochur', name: name, parts: PARTS.filter(function (p) { return b[p]; }), today: today, periods: ps, skip: b.skip || '', strip: dayStrip(db, name, ps[ps.length - 1], now), strips: ps.map(function (p) { return dayStrip(db, name, p, now); }), streak: streak(db, name, now.date),
+  return { role: 'bochur', name: name, parts: PARTS.filter(function (p) { return b[p]; }), today: today, periods: ps, skip: b.skip || '', reading: readingView(db, name, now), strip: dayStrip(db, name, ps[ps.length - 1], now), strips: ps.map(function (p) { return dayStrip(db, name, p, now); }), streak: streak(db, name, now.date),
     entries: db.checkins.filter(function (c) { return c.name === name; }).sort(function (a, c) { return a.date < c.date ? -1 : a.date > c.date ? 1 : 0; })
       .map(function (c) { return { id: c.id, date: c.date, out: c.out, inn: c.inn, has: c.has, right: c.right, total: c.total, note: c.note, edited: !!c.said }; }) };
 }
@@ -232,7 +236,7 @@ function staffView(db, now) {
         away: db.absent.some(function (a) { return a.name === b.name && a.date === now.date; }),
         stats: ps.map(function (p) { return stats(db, b.name, p, now.date); }) };
     }),
-    days: db.days };
+    days: db.days, tests: db.tests || [], readings: (db.readings || []).map(function (r) { var o = JSON.parse(JSON.stringify(r)); o.score = testScore(r); return o; }) };
 }
 
 function num(x, max) {
@@ -259,6 +263,94 @@ function checkIn(db, b, p, now, by) {
   var g = gradeEntry(day, b, e.answers); e.right = g.right; e.total = g.total;
   db.add('checkins', e);
 }
+// ---- Weekly reading test: 2 of the paragraphs (28 each), 6 of the words (4 each), and 20 for his marked Gemara
+var RT = { p: 2, pv: 28, w: 6, wv: 4, gv: 20 };
+var PLACE = ['Gemara', 'Rashi', 'Tosfos'];
+function items(a) {
+  return (a || []).map(function (x) { return { s: PLACE.indexOf(x.s) >= 0 ? x.s : 'Gemara', t: String(x.t || '').replace(/\s+/g, ' ').trim().slice(0, 1500) }; }).filter(function (x) { return x.t; });
+}
+function picked(o, n, max) {      // his answers, only for questions that exist, blanks left out
+  var r = {}; for (var i = 0; i < n; i++) { var v = String(o && o[i] || '').trim().slice(0, max); if (v) r[i] = v; } return r;
+}
+function count(o) { return Object.keys(o || {}).length; }
+function testOpen(t, r, now) {      // open from its time until the end of that day, or on a day staff opened it for him
+  if (r && r.again === now.date) return true;
+  return t.date === now.date && now.ts >= t.date + ' ' + t.time + ':00';
+}
+function testScore(r) {
+  if (!r) return null;
+  var a = r.answers || {}, m = r.marks || {}, sum = function (k) { var n = 0; Object.keys(a[k] || {}).forEach(function (i) { n += Number(m[k] && m[k][i]) || 0; }); return n; };
+  var left = !r.done || m.g === null || m.g === undefined || ['p', 'w'].some(function (k) { return Object.keys(a[k] || {}).some(function (i) { return !m[k] || m[k][i] === undefined || m[k][i] === null; }); });
+  return { p: sum('p'), w: sum('w'), g: Number(m.g) || 0, total: sum('p') + sum('w') + (Number(m.g) || 0), full: !left };
+}
+function row(db, t, name) { return find(db.readings, 'id', t.id + '|' + name); }
+function newRow(t, name) { return { id: t.id + '|' + name, date: t.date, name: name, done: '', again: '', answers: null, marks: null, ts: '' }; }
+// What a bochur sees: nothing about the questions until it opens, and no marks until staff shows them
+function readingView(db, name, now) {
+  var out = { test: null, past: [] };
+  (db.tests || []).slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; }).forEach(function (t) {
+    var r = row(db, t, name), done = !!(r && r.done), open = !done && testOpen(t, r, now), z = testScore(r);
+    if (t.shown && done && z.full) out.past.push({ label: t.label, date: t.date, p: z.p, w: z.w, g: z.g, total: z.total });
+    if (open) out.test = { id: t.id, label: t.label, state: 'open', late: t.date !== now.date, paras: t.paras, words: t.words, need: RT, prev: r && r.answers || null };
+    else if (done && !(t.shown && z.full) && (t.date === now.date || r.again === now.date) && !(out.test && out.test.state === 'open')) out.test = { id: t.id, label: t.label, state: 'done' };
+    else if (!done && t.date === now.date && !out.test) out.test = { id: t.id, label: t.label, state: 'soon', time: t.time };
+  });
+  return out;
+}
+function takeTest(db, b, p, now) {
+  var t = find(db.tests, 'id', p.id), r = t && row(db, t, b.name);
+  if (!t) throw new Error('This test isn\'t there anymore.');
+  if (r && r.done) throw new Error('You already handed in this test.');
+  if (!testOpen(t, r, now)) throw new Error('This test isn\'t open now. Speak to Rabbi Klein.');
+  var a = { p: picked(p.p, t.paras.length, 3000), w: picked(p.w, t.words.length, 200) };
+  if (count(a.p) > RT.p) throw new Error('Translate only ' + RT.p + ' paragraphs. Clear the extra one.');
+  if (count(a.w) > RT.w) throw new Error('Translate only ' + RT.w + ' words. Clear the extra ones.');
+  if (!count(a.p) && !count(a.w)) throw new Error('Nothing is filled in yet.');
+  r = r || newRow(t, b.name);
+  if (r.marks) ['p', 'w'].forEach(function (k) { Object.keys(r.marks[k] || {}).forEach(function (i) { if (!r.answers || !r.answers[k] || r.answers[k][i] !== a[k][i]) delete r.marks[k][i]; }); });      // what he changed has to be marked again
+  r.answers = a; r.done = 'yes'; r.ts = now.ts;
+  db.save('readings', r);
+}
+function staffTests(db, action, p, now, t) {      // returns true when it was one of these
+  var x = p && p.id ? find(db.tests, 'id', p.id) : null;
+  if (action === 'saveTest') {
+    var P = items(p.paras), W = items(p.words);
+    if (!/^\d{4}-\d\d-\d\d$/.test(p.date) || !/^\d\d:\d\d$/.test(p.time)) throw new Error('Pick a day and a time.');
+    if (!String(p.label || '').trim()) throw new Error('Give the test a name, like the week.');
+    if (P.length < RT.p) throw new Error('Put in at least ' + RT.p + ' paragraphs.');
+    if (W.length < RT.w) throw new Error('Put in at least ' + RT.w + ' words.');
+    if (db.tests.some(function (o) { return o.date === p.date && o !== x; })) throw new Error('There is already a test on that day.');
+    if (x && db.readings.some(function (r) { return r.done && r.id.indexOf(x.id + '|') === 0; }) && (P.length !== x.paras.length || W.length !== x.words.length)) throw new Error('Someone already took this test, so you can fix the wording but not add or remove questions.');
+    db.save('tests', { id: x ? x.id : 'r' + p.date + '-' + now.ts.replace(/\D/g, '').slice(8), date: p.date, time: p.time, label: String(p.label).trim().slice(0, 80), paras: P, words: W, shown: x ? x.shown : '' });
+  } else if (action === 'delTest') {
+    if (!x) return true;
+    if (db.readings.some(function (r) { return r.done && r.id.indexOf(x.id + '|') === 0; })) throw new Error('Someone already took this test, so it can\'t be deleted.');
+    db.del('tests', x.id);
+  } else if (action === 'showTest') { if (!x) throw new Error('Pick a test.'); x.shown = p.on ? 'yes' : ''; db.save('tests', x);
+  } else if (action === 'markTest') {
+    if (!x || !t) throw new Error('Pick a bochur.');
+    var r = row(db, x, t.name) || newRow(x, t.name), a = r.answers || {}, m = { p: {}, w: {}, g: null };
+    var put = function (k, max) { Object.keys(a[k] || {}).forEach(function (i) { var v = p[k] ? num(p[k][i], max) : null; if (v !== null) m[k][i] = v; }); };
+    put('p', RT.pv); put('w', RT.wv); m.g = num(p.g, RT.gv);
+    r.marks = m; db.save('readings', r);
+  } else if (action === 'openTest') {      // for a bochur who missed it, or to let him go back in
+    if (!x || !t) throw new Error('Pick a bochur.');
+    if (x.date > now.date) throw new Error('This test hasn\'t happened yet.');
+    var q = row(db, x, t.name) || newRow(x, t.name); q.again = p.on ? now.date : ''; if (p.on) q.done = ''; db.save('readings', q);
+  } else return false;
+  return true;
+}
+var READ_COLS = ['Week', 'Date', 'Name', 'Paragraphs (56)', 'Words (24)', 'Marked Gemara (20)', 'Total (100)', 'Status'];
+function readRows(db) {
+  var rows = [];
+  (db.tests || []).slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; }).forEach(function (t) {
+    db.bochurim.filter(function (b) { return b.active; }).sort(function (a, b) { return a.name < b.name ? -1 : 1; }).forEach(function (b) {
+      var r = row(db, t, b.name), z = testScore(r), ok = z && z.full;
+      rows.push([t.label, t.date, b.name, ok ? z.p : '', ok ? z.w : '', ok ? z.g : '', ok ? z.total : '', ok ? 'Graded' : r && r.done ? 'Not graded yet' : db.absent.some(function (a) { return a.name === b.name && a.date === t.date; }) ? 'Away' : 'Not taken']);
+    });
+  });
+  return rows;
+}
 // Changes whenever a passcode does, so anyone signed in with the old one is signed out
 function stamp(db, who) {
   if (who.role === 'staff') return db.settings.staffSalt || '';
@@ -271,6 +363,7 @@ function handle(db, who, action, p, now, sys) {
     var b = find(db.bochurim, 'name', who.name);
     if (!b || !b.active) throw new Error('This name is no longer active. Speak to Rabbi Klein.');
     if (action === 'submit') { checkIn(db, b, p, now, '');
+    } else if (action === 'takeTest') { takeTest(db, b, p, now);
     } else if (action !== 'state') throw new Error('Not allowed.');
     return bochurView(db, b.name, now);
   }
@@ -281,6 +374,7 @@ function handle(db, who, action, p, now, sys) {
     db.checkins.forEach(function (c) { if (c.name === p.name && c.said) bv.said[c.id] = c.said; });      // what he wrote himself, for staff only
     return bv;
   }
+  if (staffTests(db, action, p, now, t)) return staffView(db, now);
   if (action === 'checkinFor') {
     if (!t || !t.active) throw new Error('Choose a bochur.');
     if (db.absent.some(function (a) { return a.name === t.name && a.date === now.date; })) throw new Error('He is marked away today. Undo that first.');
@@ -353,10 +447,11 @@ function handle(db, who, action, p, now, sys) {
 // What the staff page needs to work everything out by itself. No passcodes: hash only says whether he has one.
 function pack(db) {
   return { bochurim: db.bochurim.map(function (b) { return { name: b.name, gemara: b.gemara, rashi: b.rashi, tosfos: b.tosfos, active: b.active, skip: b.skip || '', salt: '', hash: b.hash ? '1' : '' }; }),
-    checkins: db.checkins, days: db.days, absent: db.absent, periods: db.periods, settings: {} };
+    checkins: db.checkins, days: db.days, absent: db.absent, periods: db.periods, tests: db.tests || [], readings: db.readings || [], settings: {} };
 }
 function makeDb(data, onChange) {
-  var key = { bochurim: 'name', checkins: 'id', days: 'date', absent: 'id', periods: 'label' }, db = data;
+  var key = { bochurim: 'name', checkins: 'id', days: 'date', absent: 'id', periods: 'label', tests: 'id', readings: 'id' }, db = data;
+  db.tests = db.tests || []; db.readings = db.readings || [];
   db.add = function (t, r) { db[t].push(r); onChange && onChange(t, 'add', r[key[t]], r); };
   db.save = function (t, r) {
     for (var i = 0; i < db[t].length; i++) if (db[t][i][key[t]] === r[key[t]]) { db[t][i] = r; onChange && onChange(t, 'set', r[key[t]], r); return; }
@@ -408,10 +503,10 @@ var app=document.getElementById('app'),LAB={gemara:'Gemara',rashi:'Rashi',tosfos
 function h(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return'&#'+c.charCodeAt(0)+';'})}
 // The staff page holds the class's data and uses the same rules as the server, so it can answer a click right away
 // and save in the background. If saving fails, it goes back to what the server has and says so.
-var RAW=null,NOW=null,pend=0,chain=Promise.resolve(),QUICK=/^(away|edit|unedit|parts|reopen|addPeriod|saveDay|addBochur|remove|clearPassword)$/;
+var RAW=null,NOW=null,pend=0,chain=Promise.resolve(),QUICK=/^(away|edit|unedit|parts|reopen|addPeriod|saveDay|addBochur|remove|clearPassword|saveTest|delTest|showTest|markTest|openTest)$/;
 function view(){var v=JSON.parse(JSON.stringify(CORE.handle(CORE.makeDb(RAW),{role:'staff'},'state',{},NOW,{})));if(detail)V=his(detail);return v}
 function his(n){return JSON.parse(JSON.stringify(CORE.handle(CORE.makeDb(RAW),{role:'staff'},'bochur',{name:n},NOW,{})))}
-function calm(){return!document.querySelector('dialog[open]')&&!/INPUT|SELECT|TEXTAREA/.test((document.activeElement||{}).tagName||'')&&tab!=='day'}
+function calm(){return!document.querySelector('dialog[open]')&&!/INPUT|SELECT|TEXTAREA/.test((document.activeElement||{}).tagName||'')&&tab!=='day'&&tab!=='read'}
 function quick(a,p){var keepRaw=JSON.stringify(RAW);p=JSON.parse(JSON.stringify(p));
   try{CORE.handle(CORE.makeDb(RAW),{role:'staff'},a,p,NOW,{})}catch(x){RAW=JSON.parse(keepRaw);throw x}
   S=view();pend++;saving();
@@ -436,7 +531,7 @@ function act(a,p,btn,after){var e=document.getElementById('err');if(e)e.textCont
   if(btn)btn.disabled=true;
   return call(a,p).then(function(r){if(r.token){token=r.token;keep(token)}after?after(r.state):(S=r.state,draw())})
   .catch(function(x){if(btn)btn.disabled=false;var e=document.getElementById('err');if(e){e.textContent=x.message;e.scrollIntoView({block:'center'})}})}
-function out(msg){if(AS&&!msg){closeAs();return}AS=null;if(token&&!msg)call('logout');token=null;keep();S=null;detail=null;draft=null;F={};tab='day';per=null;myWk=null;draw(msg);getNames()}
+function out(msg){if(AS&&!msg){closeAs();return}AS=null;if(token&&!msg)call('logout');token=null;keep();S=null;detail=null;draft=null;F={};tab='day';per=null;myWk=null;T=null;RD=null;G=null;draw(msg);getNames()}
 function dt(d,long){var t=new Date(d+'T12:00');return long?t.toLocaleDateString('en-US',{weekday:'long'})+', '+heb(t):t.toLocaleDateString('en-US',{month:'short',day:'numeric'})}
 var HM={Tishri:'Tishrei',Heshvan:'Cheshvan',Tevet:'Teves',Nisan:'Nissan',Tamuz:'Tammuz'};
 function heb(t){var p={};new Intl.DateTimeFormat('en-US-u-ca-hebrew',{day:'numeric',month:'long'}).formatToParts(t).forEach(function(x){p[x.type]=x.value});return p.day+' '+(HM[p.month]||p.month)}
@@ -445,7 +540,7 @@ function flip(n){var p=n.split(', ');return p[1]?p[1]+' '+p[0]:n}
 function goTop(){window.scrollTo(0,0)}   // inside a button's own code, plain scrollTo would scroll the button
 function pc(x){return x==null?'–':x+'%'}
 // On a shared computer a bochur is signed out after 3 quiet minutes
-['click','keydown','touchstart'].forEach(function(e){addEventListener(e,function(){clearTimeout(idle);idle=setTimeout(function(){if(S&&S.role==='bochur'&&!AS)out('Signed out after 3 minutes.')},180000)})});
+['click','keydown','touchstart'].forEach(function(e){addEventListener(e,function(){clearTimeout(idle);idle=setTimeout(function(){if(S&&S.role==='bochur'&&!AS){T=null;out('Signed out because nobody was using it.')}},T?1500000:180000)})});
 
 function band(t,sub,btn,extra){return(window.PREVIEW?PREVIEW.banner:'')+asBar()+'<div class="band"><div class="wrap"><div class="top"><div><h1>'+t+'</h1><div class="mut">'+sub+'</div></div>'+btn+'</div>'+(extra||'')+'</div></div>'}
 var SO='<button onclick="out()">Sign out</button>';
@@ -473,8 +568,8 @@ function signin(e){e.preventDefault();var g=function(i){return document.getEleme
   act(f?'choose':'login',{name:g('n'),pw:g('p')},e.target.querySelector('button'),function(s){S=s;draw();goTop()});return false}
 
 /* ---------- bochur ---------- */
-function bochur(s){var t=s.today,fill=t.open&&!t.entry&&!t.away;
-  return band('Good morning,<br>'+h(first(s.name)),dt(t.date,1),'<button onclick="out()">'+(fill?'Back':'Done')+'</button>')+'<main class="wrap lift">'+
+function bochur(s){if(T)return testPage(s);var t=s.today,fill=t.open&&!t.entry&&!t.away;
+  return band('Good morning,<br>'+h(first(s.name)),dt(t.date,1),'<button onclick="out()">'+(fill?'Back':'Done')+'</button>')+'<main class="wrap lift">'+testCard(s)+
   (fill?checkin(t):(t.entry?'':'<div class="card"><h2>'+(t.away?'You are marked away today':'Today\'s check-in isn\'t open yet')+'</h2><p class="mut" style="margin:0">'+(t.away?'Nothing to fill in.':'It opens once Rabbi Klein sets the day.')+'</p></div>')+dash(s,t.entry?result(t):'')+'<button class="go wide" onclick="out()">Done</button>')+'</main>'}
 function need(){var t=S.today;return(t.chazora?['out','inn']:[]).concat(['has']).map(function(k){return{id:'q-'+k,ok:F[k]!==undefined}}).concat(t.questions.map(function(q){return{id:'q-h'+q.i,ok:F.answers[q.i]!==undefined}}))}
 function left(){return need().filter(function(x){return!x.ok})}
@@ -552,13 +647,92 @@ function dash(s,res){var me=S.role==='bochur',P=s.periods,want=me?myWk:(S.period
   fold('year',(me?'Your':'His')+' year','Every two weeks',bars(s.periods))+
   fold('all','Every check-in',String(s.entries.length),'<div class="scroll"><table><tr><th>Day</th><th>Hasmoda</th><th>Outside</th><th>Inside</th><th>Hachona</th></tr>'+s.entries.slice().reverse().map(function(e){var f=function(x){return x==null?'–':x};return'<tr><td>'+(me?dt(e.date):'<button onclick="edit('+q(e.id)+',\''+e.date+'\')">'+dt(e.date)+'</button>')+(e.edited?' <em>changed</em>':'')+'</td><td>'+f(e.has)+'</td><td>'+f(e.out)+'</td><td>'+f(e.inn)+'</td><td>'+(e.total?e.right+' / '+e.total:'–')+'</td></tr>'}).join('')+'</table></div>')}
 
+/* ---------- weekly reading test ---------- */
+var T=null,TK=null;   // T = the answers he's writing. They're also kept on this device until he hands it in.
+function tkey(){return'read|'+S.name+'|'+S.reading.test.id}
+function tkeep(){try{sessionStorage[TK]=JSON.stringify(T)}catch(e){}}
+function t12(x){var a=x.split(':'),k=+a[0];return(k%12||12)+(a[1]==='00'?'':':'+a[1])+(k<12?' AM':' PM')}
+function filled(o){return Object.keys(o).filter(function(i){return o[i].trim()}).length}
+function testCard(s){var r=s.reading||{past:[]},t=r.test,p=r.past[r.past.length-1],o='';
+  if(t&&t.state==='open')o='<div class="card rt"><div><h2>Reading test</h2><div class="mut"><bdi>'+h(t.label)+'</bdi></div></div><button class="go" onclick="startTest()">Start</button></div>';
+  else if(t&&t.state==='soon')o='<div class="card rt"><div><h2>Reading test</h2><div class="mut">Opens at '+t12(t.time)+'</div></div></div>';
+  else if(t)o='<div class="card rt"><div><h2>Reading test</h2><div class="mut">Handed in. Your grade shows here once Rabbi Klein grades it.</div></div></div>';
+  if(p)o+='<div class="card rg"><div class="rt"><div><h2>Reading test grade</h2><div class="mut"><bdi>'+h(p.label)+'</bdi></div></div><strong class="big">'+p.total+'</strong></div><div class="tiles t3">'+tile('Paragraphs',p.p+' <small>of 56</small>')+tile('Words',p.w+' <small>of 24</small>')+tile('Marked Gemara',p.g+' <small>of 20</small>')+'</div></div>';
+  return o}
+function startTest(){TK=tkey();T=null;try{T=JSON.parse(sessionStorage[TK]||'null')}catch(e){}var pv=S.reading.test.prev;T=T||(pv?JSON.parse(JSON.stringify(pv)):{p:{},w:{}});draw();goTop();tcount()}
+function testPage(s){var t=s.reading.test;if(!t||t.state!=='open'){T=null;return bochur(s)}
+  var fld=function(k,x,i){return'<div class="ti" id="t-'+k+i+'"><div class="th2"><span class="src">'+x.s+'</span></div><p class="heb'+(k==='w'?' one':'')+'" lang="he" dir="rtl">'+h(x.t)+'</p>'+(k==='p'?'<textarea class="grow1" rows="3" dir="auto" aria-label="Your translation" placeholder="Your translation" autocomplete="off" oninput="T.p['+i+']=this.value;tkeep();tcount()">'+h(T.p[i])+'</textarea>':'<input dir="auto" aria-label="Your translation" placeholder="Your translation" autocomplete="off" value="'+h(T.w[i])+'" oninput="T.w['+i+']=this.value;tkeep();tcount()">')+'</div>'};
+  return band('Reading test','<bdi>'+h(t.label)+'</bdi>','<button onclick="T=null;draw();goTop()">Back</button>')+'<main class="wrap lift"><div class="prog" id="tprog"></div>'+
+  '<div class="card"><h2>Paragraphs</h2><div class="say">Translate only '+t.need.p+' of the '+t.paras.length+'</div>'+t.paras.map(function(x,i){return fld('p',x,i)}).join('')+'</div>'+
+  '<div class="card"><h2>Words</h2><div class="say">Translate only '+t.need.w+' of the '+t.words.length+'</div><div class="tw">'+t.words.map(function(x,i){return fld('w',x,i)}).join('')+'</div></div>'+
+  '<div class="card"><h2>Your marked Gemara</h2><p style="margin:0">Come up to Rabbi Klein with your Gemara. He\'ll grade you on how well you punctuated, translated and noted steps in it.</p></div>'+
+  '<p id="err" class="err" role="alert"></p><button class="go wide" id="tsub" onclick="handIn(this)">Hand in</button></main>'}
+function tcount(){var e=document.getElementById('tprog');if(!e||!T)return;var n=S.reading.test.need,p=filled(T.p),w=filled(T.w),b=document.getElementById('tsub');e.innerHTML='<span class="'+(p>n.p?'neg':'')+'">Paragraphs '+p+' of '+n.p+'</span> · <span class="'+(w>n.w?'neg':'')+'">Words '+w+' of '+n.w+'</span>';if(b){delete b.dataset.s;b.textContent='Hand in'}}
+function handIn(b){var e=document.getElementById('err'),n=S.reading.test.need,p=filled(T.p),w=filled(T.w);if(AS){e.textContent='You\'re only looking at his screen.';return}
+  if(p>n.p||w>n.w){e.textContent=p>n.p?'Translate only '+n.p+' paragraphs. Clear the extra one.':'Translate only '+n.w+' words. Clear '+(w-n.w===1?'the extra one.':w-n.w+' of them.');return}
+  if(!p&&!w){e.textContent='Nothing is filled in yet.';return}
+  if(!b.dataset.s){b.dataset.s=1;b.textContent='Tap again to hand in';e.textContent=p<n.p||w<n.w?'You did '+p+' of '+n.p+' paragraphs and '+w+' of '+n.w+' words. You can\'t change it after you hand it in.':'You can\'t change it after you hand it in.';return}
+  e.textContent='';var k=TK;act('takeTest',{id:S.reading.test.id,p:T.p,w:T.w},b,function(s){try{sessionStorage.removeItem(k)}catch(x){}S=s;T=null;draw();goTop()})}
+// When a test is about to open, look for it once a minute so it shows up by itself
+setInterval(function(){if(!S||S.role!=='bochur'||AS||T||document.hidden||document.querySelector('dialog[open]')||/INPUT|TEXTAREA/.test((document.activeElement||{}).tagName||''))return;var t=S.reading&&S.reading.test;if(!t||t.state!=='soon')return;var d=new Date(),n=('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);if(n<t.time)return;
+  call('state').then(function(r){if(S&&S.role==='bochur'&&!T&&!AS){S=r.state;draw()}}).catch(function(){})},20000);
+
 /* ---------- staff ---------- */
+var RD=null,RS=null,G=null;   // RD = the test being set, RS = which test is open, G = marks being entered
+function tests(){return S.tests.slice().sort(function(a,b){return a.date<b.date?1:-1})}
+function curTest(){var L=tests(),x=L.filter(function(t){return t.id===RS})[0];return x||L.filter(function(t){return t.date<=S.date})[0]||L[L.length-1]||null}
+function rowOf(t,n){return S.readings.filter(function(r){return r.id===t.id+'|'+n})[0]}
+function newTest(){var L=tests(),d=new Date(S.date+'T12:00'),k=(7-d.getDay())%7,x=plus(S.date,k);if(L.some(function(t){return t.date===x})||(!k&&new Date().getHours()>=14))x=plus(x,7);
+  // The test on Sunday is about the week before it
+  var f=plus(x,-2),P=S.allPeriods.filter(function(p){return p.start<=f&&p.end>=f})[0],m=P&&/Week (\d+)-(\d+), *([^,]+), *(.+)$/.exec(P.label),w=m&&f>=plus(P.start,6)?1:0;
+  RD={id:'',date:x,time:L[0]?L[0].time:'13:00',label:m?'Week '+m[w?2:1]+' - '+m[w?4:3].trim():'',paras:[blankI(),blankI(),blankI()],words:Array(9).fill(0).map(blankI)};draw();goTop()}
+function blankI(){return{s:'Gemara',t:''}}
+function editTest(){RD=JSON.parse(JSON.stringify(curTest()));draw();goTop()}
+function readTop(){if(G)return'<div class="row rtop"><button onclick="leaveG()">Back to the list</button></div>';if(RD)return'<div class="row rtop"><button onclick="RD=null;draw();goTop()">Cancel</button><button class="go" onclick="saveTest(this)">Save the test</button></div>';
+  var L=tests(),c=curTest();return'<div class="row rtop">'+(L.length?'<select class="wsel" aria-label="Test" onchange="RS=this.value;draw()">'+L.map(function(t){return'<option value="'+t.id+'"'+(t===c?' selected':'')+'>'+h(t.label)+' ('+dt(t.date)+')</option>'}).join('')+'</select>':'')+'<button class="go" onclick="newTest()">New test</button></div>'}
+function tRead(){return RD?setTest():G?gradeOne():listTest()}
+function itemRow(k,x,i){return'<div class="ir"><select aria-label="From" onchange="RD.'+k+'['+i+'].s=this.value">'+['Gemara','Rashi','Tosfos'].map(function(z){return'<option'+(z===x.s?' selected':'')+'>'+z+'</option>'}).join('')+'</select>'+(k==='paras'?'<textarea class="grow1" rows="2" dir="rtl" lang="he" aria-label="Paragraph '+(i+1)+'" oninput="RD.paras['+i+'].t=this.value">'+h(x.t)+'</textarea>':'<input dir="rtl" lang="he" aria-label="Word '+(i+1)+'" value="'+h(x.t)+'" oninput="RD.words['+i+'].t=this.value">')+'</div>'}
+function setTest(){var D=RD;return'<div class="dgrid flip rs"><div><div class="card"><label class="f"><span>Name</span><input dir="auto" value="'+h(D.label)+'" oninput="RD.label=this.value"></label><label class="f"><span>Day</span><input type="date" value="'+D.date+'" onchange="RD.date=this.value"></label><label class="f"><span>Opens at</span><input type="time" value="'+D.time+'" onchange="RD.time=this.value"></label><p class="mut" style="margin:0">It shows up for the bochurim at this time and closes at the end of the day.</p></div>'+
+  '<div class="card"><h2>Paste it all</h2><p class="mut" style="margin:0 0 10px">One on each line, starting with Gemara, Rashi or Tosfos. Long lines become paragraphs, short ones become words.</p><textarea id="rp" rows="5" dir="auto" aria-label="Paste the test" oninput="pasteTest(this)"></textarea><p class="mut" id="rpm" role="status" style="margin:8px 0 0"></p></div></div><div>'+
+  '<div class="card"><h2>Paragraphs</h2><p class="mut" style="margin:0 0 12px">He translates 2. Each is 28 points.</p>'+D.paras.map(function(x,i){return itemRow('paras',x,i)}).join('')+'<button onclick="RD.paras.push(blankI());draw()">Add a paragraph</button></div>'+
+  '<div class="card"><h2>Words</h2><p class="mut" style="margin:0 0 12px">He translates 6. Each is 4 points.</p><div class="iw">'+D.words.map(function(x,i){return itemRow('words',x,i)}).join('')+'</div><button onclick="RD.words.push(blankI());draw()">Add a word</button></div>'+
+  (D.id?'<button class="bad" onclick="if(this.dataset.s){act(\'delTest\',{id:RD.id},this,function(s){S=s;RD=null;RS=null;draw()})}else{this.dataset.s=1;this.textContent=\'Tap again to delete this test\'}">Delete this test</button>':'')+'</div></div>'}
+// Reads lines such as "Gemara - דמעיקרא" or "Tosfos: ..."; a source alone on its line belongs to the line after it
+function parseTest(t){var P=[],W=[],src='Gemara',N={gemara:'Gemara','גמרא':'Gemara','גמ\'':'Gemara',rashi:'Rashi','רש"י':'Rashi','רשי':'Rashi',tosfos:'Tosfos',tosafos:'Tosfos','תוספות':'Tosfos','תוס\'':'Tosfos'},hold=false;
+  t.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g,'').replace(/[\u05f4\u201c\u201d]/g,'"').replace(/[\u05f3\u2018\u2019]/g,"'").replace(/\*\*/g,'').split(/\r?\n/).forEach(function(l){l=l.trim().replace(/^(?:[-•*]|\d+[.)])\s*/,'');if(!l)return;
+    var m=/^(gemara|rashi|tosfos|tosafos|גמרא|גמ'|רש"י|רשי|תוספות|תוס')\s*(?:[-–:]\s*|\s+|$)(.*)$/i.exec(l);if(m){src=N[m[1].toLowerCase()];l=m[2].trim();hold=true;if(!l)return}else if(!hold)src='Gemara';
+    if(!/[\u05d0-\u05ea]/.test(l)){return}hold=false;(l.split(/\s+/).length>4?P:W).push({s:src,t:l})});return{paras:P,words:W}}
+function pasteTest(b){var r=parseTest(b.value),m=document.getElementById('rpm');if(!r.paras.length&&!r.words.length){m.textContent=b.value.trim()?'No Hebrew lines found in that.':'';return}
+  if(r.paras.length)RD.paras=r.paras;if(r.words.length)RD.words=r.words;draw();document.getElementById('rpm').textContent='Filled in '+r.paras.length+(r.paras.length===1?' paragraph':' paragraphs')+' and '+r.words.length+(r.words.length===1?' word':' words')+'. Read it over, then save.'}
+function saveTest(b){act('saveTest',RD,b,function(s){S=s;var d=RD.date;RD=null;RS=(S.tests.filter(function(t){return t.date===d})[0]||{}).id;draw();goTop()})}
+function listTest(){var t=curTest();if(!t)return'<div class="card"><h2>No reading tests yet</h2><p class="mut" style="margin:0">Press New test. It\'s filled in for the next Sunday at 1 PM, and you can change that.</p></div>';
+  var R=S.bochurim.map(function(b){var r=rowOf(t,b.name);return{b:b,r:r,z:r&&r.score}}),inn=R.filter(function(x){return x.r&&x.r.done}),full=inn.filter(function(x){return x.z.full}),d=new Date(),hm=('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2),ahead=t.date>S.date||(t.date===S.date&&hm<t.time);
+  var av=full.length?Math.round(full.reduce(function(a,x){return a+x.z.total},0)/full.length):null;
+  return'<div class="card"><div class="rt"><div><h2><bdi>'+h(t.label)+'</bdi></h2><div class="mut">'+dt(t.date,1)+(ahead?'. Opens at '+t12(t.time):'')+'</div></div><button onclick="editTest()">Edit</button></div>'+(ahead?'':'<div class="tiles t3">'+tile('Handed in',inn.length+' <small>of '+S.bochurim.length+'</small>')+tile('Graded',full.length+' <small>of '+inn.length+'</small>')+tile('Average',av==null?'–':av)+'</div>'+(inn.length?'<div class="row" style="margin-top:14px">'+(inn.length>full.length?'<button class="go" onclick="nextG()">Grade '+(full.length?'the next one':'them')+'</button>':'')+'<button class="'+(t.shown||inn.length>full.length?'':'go')+'" onclick="act(\'showTest\',{id:'+q(t.id)+',on:'+!t.shown+'},this)">'+(t.shown?'Hide the grades from the bochurim':'Show the grades to the bochurim')+'</button></div>'+(t.shown?'<p class="mut" style="margin:10px 0 0">Each bochur sees his own grade once it\'s complete.</p>':''):''))+'</div>'+
+  '<div class="card tb rl"><table><tr><th>Name</th><th>Paragraphs</th><th>Words</th><th>Gemara</th><th>Total</th></tr>'+R.map(function(x){var z=x.z,dn=x.r&&x.r.done,ag=x.r&&x.r.again===S.date&&!dn,g=x.r&&x.r.marks&&x.r.marks.g!=null;return'<tr><td><button onclick="openG('+q(x.b.name)+')">'+h(x.b.name)+'</button></td>'+(dn&&z.full?'<td>'+z.p+'</td><td>'+z.w+'</td><td>'+z.g+'</td><td><b class="'+(z.total<60?'low':z.total>=90?'hi':'')+'">'+z.total+'</b></td>':'<td colspan="4">'+(dn||t.date>=S.date?'':'<button class="plain" onclick="act(\'openTest\',{id:'+q(t.id)+',name:'+q(x.b.name)+',on:'+!ag+'},this)">'+(ag?'Close it':'Let him take it')+'</button> ')+(g?'<span class="mut sm">Gemara '+x.r.marks.g+'</span> ':'')+'<span class="st '+(dn?'in':'')+'">'+(dn?'To grade':ag?'Open today':ahead?'–':'Not taken')+'</span></td>')+'</tr>'}).join('')+'</table></div>'}
+function openG(n){var t=curTest(),r=rowOf(t,n),m=r&&r.marks||{};G={id:t.id,name:n,p:Object.assign({},m.p),w:Object.assign({},m.w),g:m.g==null?null:m.g};G.was=gs();draw();goTop()}
+function gs(){return JSON.stringify([G.p,G.w,G.g])}
+function gradeDirty(){return G.was!==gs()}
+var lv=0;function confirmLeave(){if(Date.now()-lv<4000)return true;lv=Date.now();var e=document.getElementById('err');if(e){e.textContent='These marks aren\'t saved. Tap again to leave without saving.';e.scrollIntoView({block:'center'})}return false}
+function leaveG(){if(gradeDirty()&&!confirmLeave())return;G=null;draw();goTop()}
+function nextG(after){var t=curTest(),L=S.bochurim.map(function(b){return b.name}),i=after?L.indexOf(after)+1:0;L=L.slice(i).concat(L.slice(0,i)).filter(function(n){var r=rowOf(t,n);return n!==after&&r&&r.done&&!r.score.full});if(L.length)openG(L[0]);else{G=null;draw();goTop()}}
+function gsum(){var r=rowOf(curTest(),G.name),a=r&&r.answers||{},s=0,l=0;['p','w'].forEach(function(k){Object.keys(a[k]||{}).forEach(function(i){if(G[k][i]==null)l++;else s+=+G[k][i]})});if(G.g==null)l++;else s+=+G.g;return{s:s,l:l}}
+function gshow(){var e=document.getElementById('gt'),z=gsum();if(e)e.innerHTML='<b>'+z.s+'</b><span>of 100'+(z.l?' · '+z.l+' left to mark':'')+'</span>'}
+function mk(k,i,v,b){G[k][i]=v;[].forEach.call(b.parentNode.children,function(x){x.setAttribute('aria-pressed',x===b)});gshow()}
+function nmk(e,max,set){var v=e.value===''?null:Math.round(Number(e.value));if(v!=null&&(isNaN(v)||v<0||v>max)){v=isNaN(v)?null:Math.max(0,Math.min(max,v));e.value=v==null?'':v}set(v);gshow()}
+function gradeOne(){var t=curTest(),r=rowOf(t,G.name),a=r&&r.answers||{},dn=r&&r.done,P=Object.keys(a.p||{}),W=Object.keys(a.w||{}),z=gsum();
+  return'<div class="card gtop"><div><h2>'+h(flip(G.name))+'</h2><div class="mut"><bdi>'+h(t.label)+'</bdi></div></div><div id="gt" class="gt"><b>'+z.s+'</b><span>of 100'+(z.l?' · '+z.l+' left to mark':'')+'</span></div></div>'+
+  (dn?'<div class="card"><h2>Paragraphs</h2>'+(P.length?P.map(function(i){var x=t.paras[i];return'<div class="gi"><span class="src">'+x.s+'</span><p class="heb" lang="he" dir="rtl">'+h(x.t)+'</p><p class="his" dir="auto">'+h(a.p[i])+'</p><div class="gm"><input type="number" inputmode="numeric" min="0" max="28" aria-label="Points out of 28" value="'+(G.p[i]==null?'':G.p[i])+'" oninput="nmk(this,28,function(v){G.p['+i+']=v})"><span>of 28</span>'+[28,21,14,7,0].map(function(v){return'<button onclick="var x=this.parentNode.querySelector(\'input\');x.value='+v+';nmk(x,28,function(v){G.p['+i+']=v})">'+v+'</button>'}).join('')+'</div></div>'}).join(''):'<p class="mut" style="margin:0">He left these blank.</p>')+(P.length===1?'<p class="mut" style="margin:10px 0 0">He did only 1 of 2.</p>':'')+'</div>'+
+  '<div class="card"><h2>Words</h2>'+(W.length?W.map(function(i){var x=t.words[i];return'<div class="gw"><div><b lang="he" dir="rtl">'+h(x.t)+'</b><span class="src">'+x.s+'</span></div><div class="his" dir="auto">'+h(a.w[i])+'</div><div class="seg" role="group" aria-label="Points out of 4">'+[0,2,4].map(function(v){return'<button aria-pressed="'+(G.w[i]===v)+'" onclick="mk(\'w\','+i+','+v+',this)">'+v+'</button>'}).join('')+'</div></div>'}).join(''):'<p class="mut" style="margin:0">He left these blank.</p>')+(W.length&&W.length<6?'<p class="mut" style="margin:10px 0 0">He did only '+W.length+' of 6.</p>':'')+'</div>':'<div class="card"><p style="margin:0">He hasn\'t handed in this test. You can already mark his Gemara.</p></div>')+
+  '<div class="card"><h2>His marked Gemara</h2><p class="mut" style="margin:0 0 10px">Punctuation, translation and noted steps</p><div class="gm"><input type="number" inputmode="numeric" min="0" max="20" aria-label="Points out of 20" value="'+(G.g==null?'':G.g)+'" oninput="nmk(this,20,function(v){G.g=v})"><span>of 20</span>'+[20,15,10,5,0].map(function(v){return'<button onclick="var x=this.parentNode.querySelector(\'input\');x.value='+v+';nmk(x,20,function(v){G.g=v})">'+v+'</button>'}).join('')+'</div></div>'+
+  '<div class="row"><button class="go grow" style="padding:15px;font-size:18px" onclick="saveG(1)">Save and go to the next one</button><button onclick="saveG(0)">Save</button></div>'+(dn?'<button class="plain" onclick="act(\'openTest\',{id:G.id,name:G.name,on:true},this,function(s){S=s;G=null;draw();goTop()})">Let him go back in and change it today</button>':'')}
+function saveG(n){var who=G.name;act('markTest',G,null,function(s){S=s;G=null;if(n)nextG(who);else{draw();goTop()}})}
 var WQ=matchMedia('(min-width:1000px)');function wide(){return!!S&&S.role==='staff'&&WQ.matches}
 WQ.addEventListener('change',function(){if(S)draw()});
 function setPer(){if(per==null){per=S.periods.length-1;S.periods.forEach(function(p,i){if(p.start<=S.date&&p.end>=S.date)per=i})}}
-function refresh(){if(busy||pend||AS)return;busy=true;call('state').then(function(r){busy=false;if(S&&S.role==='staff'&&tab==='today'&&!detail&&!document.querySelector('dialog[open]')&&!document.querySelector('main button:disabled')&&JSON.stringify(r.state)!==JSON.stringify(S)){S=r.state;draw()}}).catch(function(){busy=false})}
-function go(t){if(t!=='class')per=null;tab=t;detail=null;draw();goTop();if(t==='today')refresh()}
-var TABS=[['day','Set the day','<rect x="3.500" y="5" width="17" height="15.500" rx="4"/><path d="M3.500 10h17M8 2.800v4M16 2.800v4"/>'],['today','Today','<circle cx="12" cy="12" r="9"/><path d="M8 12.3l2.800 2.800L16.200 9.500"/>'],['class','Class','<path d="M5 20v-6M12 20V4M19 20v-10"/>']];
+function refresh(){if(busy||pend||AS)return;busy=true;call('state').then(function(r){busy=false;if(S&&S.role==='staff'&&(tab==='today'||tab==='read'&&!RD&&!G)&&!detail&&!document.querySelector('dialog[open]')&&!document.querySelector('main button:disabled')&&JSON.stringify(r.state)!==JSON.stringify(S)){S=r.state;draw()}}).catch(function(){busy=false})}
+function go(t){if(t!=='class')per=null;if(G&&gradeDirty()&&!confirmLeave())return;G=null;RD=null;tab=t;detail=null;draw();goTop();if(t==='today'||t==='read')refresh()}
+var TABS=[['day','Set the day','<rect x="3.500" y="5" width="17" height="15.500" rx="4"/><path d="M3.500 10h17M8 2.800v4M16 2.800v4"/>'],['today','Today','<circle cx="12" cy="12" r="9"/><path d="M8 12.3l2.800 2.800L16.200 9.500"/>'],['read','Reading','<path d="M12 6.500C10 5 7 4.500 3.500 4.800v13.700C7 18.200 10 18.700 12 20.200c2-1.500 5-2 8.500-1.700V4.800C17 4.500 14 5 12 6.500zM12 6.500v13.700"/>'],['class','Class','<path d="M5 20v-6M12 20V4M19 20v-10"/>']];
 function tabBar(){return'<nav class="tabs" aria-label="Sections">'+TABS.map(function(x){return'<button aria-pressed="'+(!detail&&tab===x[0])+'" onclick="go(\''+x[0]+'\')"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+x[2]+'</svg>'+x[1]+'</button>'}).join('')+'</nav>'}
 function side(){
   return'<aside class="side"><div class="logo"><svg width="38" height="27" viewBox="0 0 92 64" aria-hidden="true"><circle cx="32" cy="32" r="29" fill="#1557c9"/><circle cx="60" cy="32" r="29" fill="#8fb8ff"/><path d="M46 6.600a29 29 0 0 1 0 50.800a29 29 0 0 1 0-50.800z" fill="#fff"/></svg><div><b>Chavrusa</b></div><button class="so" onclick="out()">Sign out</button></div><div class="rh"><b>Bochurim</b><span>Grade</span></div><div class="roster" id="roster">'+
@@ -571,13 +745,14 @@ function desk(){setPer();var E='<p id="err" class="err" role="alert"></p>',m;
   if(detail){var b=S.bochurim.filter(function(x){return x.name===detail})[0],i=S.bochurim.indexOf(b),n=S.bochurim.length,at=function(k){return q(S.bochurim[(i+k+n)%n].name)};
     m=head(h(flip(b.name)),(b.entry?'Checked in today':b.away?'Away today':'Not in yet today')+' · '+V.entries.length+' check-ins this year','<button onclick="openB('+at(-1)+')">Previous</button><button onclick="openB('+at(1)+')">Next</button>')+'<div class="pd">'+dash(V)+respCard(b)+acctCard(b)+'</div>'}
   else if(tab==='day'){if(!draft)loadDay(S.date);m=head('Set the day',dt(draft.date,1),saveBtn(''))+E+'<div class="dgrid flip"><div>'+dayCard()+'</div><div>'+qCard()+'</div></div>'}
+  else if(tab==='read')m=head('Reading test',G?'':'Set it, grade it, then show the grades',readTop())+E+tRead();
   else if(tab==='class')m=head('Class','Tap a name to open it, or a heading to sort','<select class="wsel" aria-label="Weeks" onchange="per=+this.value;draw()">'+S.periods.map(function(p,i){return'<option value="'+i+'"'+(i===per?' selected':'')+'>'+h(p.label)+'</option>'}).join('')+'</select>')+E+clsTop()+'<div class="dgrid cl"><div>'+everyone()+'</div><div>'+talkCard()+'</div></div>'+clsYear()+'<h2 class="sec">Settings</h2>'+clsSet();
   else{var d=dayOf(S.date);m=head('Today',dt(S.date,1)+(d?'':'. Not open yet. Bochurim can check in once you save the day.'),d?'':'<button class="go" onclick="go(\'day\')">Set the day</button>')+E+nextWeeks()+'<div class="dgrid"><div>'+todayTable()+'</div><div>'+sumCard()+check()+howAns()+'</div></div>'}
   return(window.PREVIEW?PREVIEW.banner:'')+'<div class="desk">'+side()+'<main>'+m+'</main></div>'+tabBar()}
 function staff(){if(wide())return desk();if(detail)return person();
   if(per==null){per=S.periods.length-1;S.periods.forEach(function(p,i){if(p.start<=S.date&&p.end>=S.date)per=i})}
-  return band('Chavrusa',dt(S.date,1),SO,'')+tabBar()+'<main class="wrap lift">'+(tab==='today'?tToday():tab==='day'?tDay():tClass())+'</main>'}
-var busy=false;setInterval(function(){if(busy||pend||!S||S.role!=='staff'||tab!=='today'||detail||document.hidden||document.querySelector('dialog[open]')||/INPUT|SELECT|TEXTAREA/.test((document.activeElement||{}).tagName||''))return;
+  return band('Chavrusa',dt(S.date,1),SO,'')+tabBar()+'<main class="wrap lift">'+(tab==='today'?tToday():tab==='day'?tDay():tab==='read'?'<p id="err" class="err" role="alert"></p>'+readTop()+tRead():tClass())+'</main>'}
+var busy=false;setInterval(function(){if(busy||pend||!S||S.role!=='staff'||!(tab==='today'||tab==='read'&&!RD&&!G)||detail||document.hidden||document.querySelector('dialog[open]')||/INPUT|SELECT|TEXTAREA/.test((document.activeElement||{}).tagName||''))return;
   refresh()},30000);
 function dayOf(d){return S.days.filter(function(x){return x.date===d})[0]}
 function mean(a){return a.length?Math.round(a.reduce(function(x,y){return x+y},0)/a.length*10)/10:'–'}
@@ -666,7 +841,7 @@ function acctCard(b){return '<div class="card"><h2>His account</h2><p class="mut
 function setPart(k){var b=S.bochurim.filter(function(x){return x.name===detail})[0],p={name:b.name,gemara:b.gemara,rashi:b.rashi,tosfos:b.tosfos};p[k]=!p[k];act('parts',p)}
 draw();getNames();
 // An open app checks for a newer version, and loads it when nobody is in the middle of something
-var VER='79c839b1cc',newer=false;
+var VER='5ef93a56dd',newer=false;
 function look(){if(window.PREVIEW||VER.indexOf('_')===0)return;fetch('version.json?'+Date.now(),{cache:'no-store'}).then(function(r){return r.json()}).then(function(v){if(v.v!==VER){newer=true;upd()}}).catch(function(){})}
 function upd(){if(!newer)return;var n=document.getElementById('n');if(!S&&(!n||!n.value)&&location.search!=='?'+'u'+VER){location.replace(location.pathname+'?u'+VER);return}
   if(S&&S.role==='staff'&&!document.getElementById('upd')){var b=document.createElement('button');b.id='upd';b.textContent='Update ready. Tap to load it';b.onclick=function(){location.replace(location.pathname+'?u'+VER)};document.body.appendChild(b)}}
