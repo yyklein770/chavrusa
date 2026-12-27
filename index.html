@@ -95,6 +95,8 @@ button.go.wait{background:#aab4c6}
 .asbar{position:sticky;top:0;z-index:12;display:flex;justify-content:space-between;align-items:center;gap:14px;padding:10px 18px;background:#0b1a3a;color:#fff;font-size:16px}.asbar button{background:rgba(255,255,255,.16);color:#fff;flex:none}
 #sav{position:fixed;z-index:30;right:18px;bottom:18px;padding:9px 16px;border-radius:99px;background:#0b1a3a;color:#fff;font-size:15px;font-weight:600;opacity:0;pointer-events:none;transition:opacity .25s}#sav.on{opacity:1}#sav.bad{background:var(--bad)}@media(max-width:999px){#sav{right:50%;transform:translateX(50%);bottom:100px}}
 @media(min-width:1000px){.desk~.tabs{left:276px;right:0;bottom:0;width:auto;transform:none;justify-content:center;gap:10px;padding:10px 30px;border-radius:0;background:#fff;box-shadow:none;border-top:1px solid var(--line)}.desk~.tabs button{flex:0 1 210px;display:flex;align-items:center;justify-content:center;gap:10px;min-height:52px;font-size:17px;font-weight:600;border-radius:14px}.desk~.tabs button:hover{background:var(--fill)}.desk~.tabs button[aria-pressed=true]{background:var(--blue);color:#fff}.desk~#sav,#sav{bottom:92px}}
+.dw{position:relative}.aw1{position:absolute;right:4px;top:50%;transform:translateY(-50%);min-height:30px;padding:3px 11px;font-size:13px;background:#fff;color:var(--blue);border-radius:9px}.sr .wsel{font-size:16px!important;min-height:44px;min-width:0;max-width:100%}.sr:has(.wsel){align-items:center;flex-wrap:wrap;gap:8px 14px}@media(max-width:600px){.sr .wsel{width:100%!important}}
+.ch{display:inline-block;min-width:58px;text-align:center;border-radius:99px;padding:3px 10px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}.ch.gr,.clsp .t-gr{background:#d3efdb;color:#12602f}.ch.rd,.clsp .t-rd{background:#f8d9d6;color:#a81f16}.ch.yl,.clsp .t-yl{background:#fcecb0;color:#6b4e00}
 </style></head><body>
 <div id="app"></div>
 <script>
@@ -157,7 +159,7 @@ function stats(db, name, p, today) {
   return { label: p.label, start: p.start, end: p.end, out: rnd(out), inn: rnd(inn), has: rnd(has), hach: rnd(hach),
     grade: rnd(grade), pts: K.map(function (x, i) { return { k: x[0], got: got[i], max: Math.round(100 * x[2] / w) }; }),
     share: grade === null ? null : [(has === null ? grade : has) / 2, (out === null ? grade : out) / 4, (inn === null ? grade : inn) / 4],
-    avgs: [avg(mine.map(function (c) { return c.out; })), avg(mine.map(function (c) { return c.inn; })), avg(mine.map(function (c) { return c.has; })), hach === null ? null : hach / 50], days: days.length, logged: Object.keys(logged).length, missed: missed, cut: cut,
+    avgs: [avg(mine.map(function (c) { return c.out; })), avg(mine.map(function (c) { return c.inn; })), avg(mine.map(function (c) { return c.has; })), hach === null ? null : hach / 50], days: days.length, logged: Object.keys(logged).length, missed: missed, away: days.filter(function (d) { return !logged[d] && away[d]; }).length, cut: cut,
     final: grade === null ? null : Math.round(Math.max(0, grade - cut)),
     hasFinal: has === null ? null : Math.round(Math.max(0, has - cut)) };
 }
@@ -183,7 +185,10 @@ function streak(db, name, today) {
 }
 
 function find(list, k, v) { for (var i = 0; i < list.length; i++) if (list[i][k] === v) return list[i]; return null; }
+// Some bochurim aren't asked everything. b.skip lists what is left out: chazora, hachona
+function skips(b, k) { return String(b && b.skip || '').split(',').indexOf(k) >= 0; }
 function myQuestions(day, b) {
+  if (skips(b, 'hachona')) return [];
   return (day.questions || []).map(function (q, i) { return { i: i, part: q.part, q: q.q, options: q.options, correct: q.correct }; })
     .filter(function (q) { return q.part === 'all' || b[q.part]; });
 }
@@ -197,7 +202,7 @@ function bochurView(db, name, now) {
   var entry = db.checkins.filter(function (c) { return c.name === name && c.date === now.date; }).pop() || null;
   var today = { date: now.date, open: !!day, entry: entry, away: db.absent.some(function (a) { return a.name === name && a.date === now.date; }) };
   if (day) {
-    today.chazora = !!day.chazora;
+    today.chazora = !!day.chazora && !skips(b, 'chazora');
     // The right answers never leave the server. After he submits he gets only his score, since others may not have taken it yet.
     today.questions = entry ? [] : myQuestions(day, b).map(function (q) { return { i: q.i, part: q.part, q: q.q, options: q.options }; });
   }
@@ -212,7 +217,7 @@ function bochurView(db, name, now) {
       today.moved = { from: was.final, to: cur.final, part: best && best.k };
     }
   }
-  return { role: 'bochur', name: name, parts: PARTS.filter(function (p) { return b[p]; }), today: today, periods: ps, strip: dayStrip(db, name, ps[ps.length - 1], now), streak: streak(db, name, now.date),
+  return { role: 'bochur', name: name, parts: PARTS.filter(function (p) { return b[p]; }), today: today, periods: ps, skip: b.skip || '', strip: dayStrip(db, name, ps[ps.length - 1], now), strips: ps.map(function (p) { return dayStrip(db, name, p, now); }), streak: streak(db, name, now.date),
     entries: db.checkins.filter(function (c) { return c.name === name; }).sort(function (a, c) { return a.date < c.date ? -1 : a.date > c.date ? 1 : 0; })
       .map(function (c) { return { id: c.id, date: c.date, out: c.out, inn: c.inn, has: c.has, right: c.right, total: c.total, note: c.note, edited: !!c.said }; }) };
 }
@@ -223,7 +228,7 @@ function staffView(db, now) {
   return { role: 'staff', date: now.date, periods: ps, allPeriods: db.periods,
     bochurim: act.map(function (b) {
       var e = db.checkins.filter(function (c) { return c.name === b.name && c.date === now.date; }).pop() || null;
-      return { name: b.name, gemara: !!b.gemara, rashi: !!b.rashi, tosfos: !!b.tosfos, hasPw: !!b.hash, entry: e,
+      return { name: b.name, gemara: !!b.gemara, rashi: !!b.rashi, tosfos: !!b.tosfos, skip: b.skip || '', hasPw: !!b.hash, entry: e,
         away: db.absent.some(function (a) { return a.name === b.name && a.date === now.date; }),
         stats: ps.map(function (p) { return stats(db, b.name, p, now.date); }) };
     }),
@@ -243,9 +248,10 @@ function checkIn(db, b, p, now, by) {
   if (!day) throw new Error("Today's check-in isn't open yet.");
   if (db.checkins.some(function (c) { return c.name === b.name && c.date === now.date; })) throw new Error(by ? 'He already checked in today.' : 'You already checked in today.');
   if (!p.confirm) throw new Error('Please confirm that this is honest.');
-  var e = { id: now.date + '|' + b.name, date: now.date, name: b.name, out: day.chazora ? num(p.out, 5) : null, inn: day.chazora ? num(p.inn, 5) : null,
+  var chz = day.chazora && !skips(b, 'chazora');
+  var e = { id: now.date + '|' + b.name, date: now.date, name: b.name, out: chz ? num(p.out, 5) : null, inn: chz ? num(p.inn, 5) : null,
     has: num(p.has, 10), answers: {}, note: String(p.note || '').slice(0, 500), ts: now.ts, by: by };
-  if (e.has === null || (day.chazora && (e.out === null || e.inn === null))) throw new Error('Please answer every question.');
+  if (e.has === null || (chz && (e.out === null || e.inn === null))) throw new Error('Please answer every question.');
   myQuestions(day, b).forEach(function (q) {
     if (p.answers[q.i] === undefined) throw new Error('Please answer every question.');
     e.answers[q.i] = Number(p.answers[q.i]);
@@ -294,11 +300,13 @@ function handle(db, who, action, p, now, sys) {
     db.save('days', d);
     db.checkins.forEach(function (c) {          // fixing an answer key re-grades whoever already checked in
       var cb = find(db.bochurim, 'name', c.name);
-      if (c.date !== p.date || !cb || !c.answers || c.said) return;      // a grade changed by hand stays
+      if (c.date !== p.date || !cb || !c.answers || !Object.keys(c.answers).length || skips(cb, 'hachona') || c.said) return;      // a grade changed by hand stays
       var g2 = gradeEntry(d, cb, c.answers);
       if (g2.right !== c.right || g2.total !== c.total) { c.right = g2.right; c.total = g2.total; db.save('checkins', c); }
     });
-  } else if (action === 'parts') { PARTS.forEach(function (k) { t[k] = !!p[k]; }); db.save('bochurim', t);
+  } else if (action === 'parts') { PARTS.forEach(function (k) { t[k] = !!p[k]; });
+    if (p.skip !== undefined) t.skip = ['chazora', 'hachona'].filter(function (k) { return String(p.skip).split(',').indexOf(k) >= 0; }).join(',');
+    db.save('bochurim', t);
   } else if (action === 'password') {
     if (!/^\d{4,12}$/.test(String(p.pw || ''))) throw new Error('A passcode is 4 or more numbers.');
     setPw(db, t, p.pw, sys);
@@ -344,7 +352,7 @@ function handle(db, who, action, p, now, sys) {
 
 // What the staff page needs to work everything out by itself. No passcodes: hash only says whether he has one.
 function pack(db) {
-  return { bochurim: db.bochurim.map(function (b) { return { name: b.name, gemara: b.gemara, rashi: b.rashi, tosfos: b.tosfos, active: b.active, salt: '', hash: b.hash ? '1' : '' }; }),
+  return { bochurim: db.bochurim.map(function (b) { return { name: b.name, gemara: b.gemara, rashi: b.rashi, tosfos: b.tosfos, active: b.active, skip: b.skip || '', salt: '', hash: b.hash ? '1' : '' }; }),
     checkins: db.checkins, days: db.days, absent: db.absent, periods: db.periods, settings: {} };
 }
 function makeDb(data, onChange) {
@@ -428,7 +436,7 @@ function act(a,p,btn,after){var e=document.getElementById('err');if(e)e.textCont
   if(btn)btn.disabled=true;
   return call(a,p).then(function(r){if(r.token){token=r.token;keep(token)}after?after(r.state):(S=r.state,draw())})
   .catch(function(x){if(btn)btn.disabled=false;var e=document.getElementById('err');if(e){e.textContent=x.message;e.scrollIntoView({block:'center'})}})}
-function out(msg){if(AS&&!msg){closeAs();return}AS=null;if(token&&!msg)call('logout');token=null;keep();S=null;detail=null;draft=null;F={};tab='day';per=null;draw(msg);getNames()}
+function out(msg){if(AS&&!msg){closeAs();return}AS=null;if(token&&!msg)call('logout');token=null;keep();S=null;detail=null;draft=null;F={};tab='day';per=null;myWk=null;draw(msg);getNames()}
 function dt(d,long){var t=new Date(d+'T12:00');return long?t.toLocaleDateString('en-US',{weekday:'long'})+', '+heb(t):t.toLocaleDateString('en-US',{month:'short',day:'numeric'})}
 var HM={Tishri:'Tishrei',Heshvan:'Cheshvan',Tevet:'Teves',Nisan:'Nissan',Tamuz:'Tammuz'};
 function heb(t){var p={};new Intl.DateTimeFormat('en-US-u-ca-hebrew',{day:'numeric',month:'long'}).formatToParts(t).forEach(function(x){p[x.type]=x.value});return p.day+' '+(HM[p.month]||p.month)}
@@ -510,17 +518,17 @@ function moved(m){if(!m)return'';var d=m.to-m.from;
 function tile(a,b){return'<div class="tile"><span class="mut">'+a+'</span><b>'+b+'</b></div>'}
 var MS=[['has','Hasmoda'],['out','Outside'],['inn','Inside'],['hach','Hachona']];
 function diff(a,b){return a==null||b==null?null:a-b}
-function pill(d,p){var w=p?' from last two weeks':'';return d==null?'':'<span class="pill '+(d>0?'':d<0?'dn':'eq')+'">'+(d>0?'▲ Up '+d+w:d<0?'▼ Down '+-d+w:'Same as last two weeks')+'</span>'}
+function pill(d,p,old){var w=p?old?' from the two weeks before':' from last two weeks':'';return d==null?'':'<span class="pill '+(d>0?'':d<0?'dn':'eq')+' t-'+tone(d)+'">'+(d>0?'▲ Up '+d+w:d<0?'▼ Down '+-d+w:old?'Same as the two weeks before':'Same as last two weeks')+'</span>'}
 function ring(v){var c=2*Math.PI*56;return'<div class="ring"><svg width="128" height="128" viewBox="0 0 128 128" aria-hidden="true"><circle cx="64" cy="64" r="56" fill="none" stroke="rgba(118,118,128,.14)" stroke-width="13"/>'+(v?'<circle cx="64" cy="64" r="56" fill="none" stroke="#1557c9" stroke-width="13" stroke-linecap="round" stroke-dasharray="'+Math.min(1,v/100)*c+' '+c+'" transform="rotate(-90 64 64)"/>':'')+'</svg><span class="num">'+(v==null?'–':v)+'</span></div>'}
 // The big grade with the three parts that make it up right beside it
 function nm(k){return MS.filter(function(m){return m[0]===k})[0][1]}
 // The grade as points: the parts add up, missed logs come off
-function gradeCard(title,sub,c,p,mine){var g=c.pts.slice().sort(function(a,b){return(b.max-b.got)-(a.max-a.got)})[0],off=c.grade-c.final;
-  return'<div class="card gc"><div class="gh"><div><h2>'+title+'</h2>'+(sub?'<div class="mut"><bdi>'+h(sub)+'</bdi></div>':'')+'</div>'+pill(p?diff(c.final,p.final):null,p)+'</div><div class="gg">'+ring(c.final)+'<div class="ps">'+
+function gradeCard(title,sub,c,p,mine,old){var g=c.pts.slice().sort(function(a,b){return(b.max-b.got)-(a.max-a.got)})[0],off=c.grade-c.final;
+  return'<div class="card gc"><div class="gh"><div><h2>'+title+'</h2>'+(sub?'<div class="mut"><bdi>'+h(sub)+'</bdi></div>':'')+'</div>'+pill(p?diff(c.final,p.final):null,p,old)+'</div><div class="gg">'+ring(c.final)+'<div class="ps">'+
   c.pts.map(function(x){return'<div class="p"><div class="pl"><b>'+nm(x.k)+'</b><span><strong>'+x.got+'</strong> of '+x.max+'</span></div><div class="track"><i style="width:'+x.got/x.max*100+'%"></i></div></div>'}).join('')+
-  '<div class="p lost"><div class="pl"><b>Missed logs</b><strong class="'+(off?'neg':'')+'">'+(off?'−'+off:'0')+'</strong></div>'+(c.missed==null?'':'<div class="mut sm">'+(c.missed?c.missed+' missed':'Each one costs 10')+'</div>')+'</div></div></div>'+
+  '<div class="p lost"><div class="pl"><b>Missed logs</b><strong class="'+(off?'neg':'')+'">'+(off?'−'+off:'0')+'</strong></div>'+(c.missed==null?'':'<div class="mut sm">'+(c.missed?c.missed+' missed':c.away?'':'Each one costs 10')+(c.away?(c.missed?', ':'')+c.away+' away':'')+'</div>')+'</div></div></div>'+
   (mine?'<p class="tipl">'+(g&&g.max-g.got>=3?'Most room to grow: <b>'+nm(g.k)+'</b>':'<b>Strong in every part</b>')+'</p>':'')+'</div>'}
-function hachCard(c,p){var o=p?p.hach:null;return'<div class="card gc"><div class="gh"><div><h2>Hachona grade</h2><div class="mut">Separate from the Chavrusa grade</div></div>'+pill(diff(c.hach,o),p)+'</div><div class="gg">'+ring(c.hach)+'<div class="mut">'+(c.hach==null?'No questions yet these weeks':c.hach+'% of the questions right')+'</div></div></div>'}
+function hachCard(c,p,old){var o=p?p.hach:null;return'<div class="card gc"><div class="gh"><div><h2>Hachona grade</h2><div class="mut">Separate from the Chavrusa grade</div></div>'+pill(diff(c.hach,o),p,old)+'</div><div class="gg">'+ring(c.hach)+'<div class="mut">'+(c.hach==null?old?'No questions these weeks':'No questions yet these weeks':c.hach+'% of the questions right')+'</div></div></div>'}
 function wk(l){var m=/Week ([\d-]+)/.exec(l);return m?m[1].replace('-','–'):l}
 function bars(P){var L=[['final','Chavrusa']].concat(MS);if(!L.some(function(x){return x[0]===meas}))meas='final';
   var pts=P.filter(function(p){return p[meas]!=null}).map(function(p){return{x:wk(p.label),y:p[meas],t:p.label}});
@@ -531,13 +539,16 @@ function line(P){var n=P.length,X=function(i){return(i+.5)/n*100},Y=function(v){
   P.map(function(p,i){var lo=(i&&P[i-1].y>p.y+6)&&(i===n-1||P[i+1].y>p.y)&&p.y>14;return'<i class="'+(i===n-1?'last':'')+(lo?' lo':'')+'" title="'+h(p.t)+'" style="left:'+X(i)+'%;top:'+Y(p.y)+'%"><b>'+p.y+'</b></i>'}).join('')+'</div></div>'}
 function strip(D){var col=function(v){return v>=90?'c4':v>=75?'c3':v>=50?'c2':'c1'},cell=function(v,m){return v==null||!m?'<span class="dc none">–</span>':'<span class="dc '+col(v/m*100)+'"><b>'+v+'</b>/'+m+'</span>'};
   return'<div class="days" role="table"><div class="dr dh" role="row"><span role="columnheader">Day</span>'+MS.map(function(m){return'<span role="columnheader">'+m[1]+'</span>'}).join('')+'</div>'+D.slice().reverse().map(function(d){var t=new Date(d.date+'T12:00');
-    return'<div class="dr'+(S.role==='staff'?' tap" tabindex="0" onkeydown="if(event.key===\'Enter\')this.click()" onclick="edit('+q(d.id||'')+',\''+d.date+'\')':'')+'" role="row"><span class="dd"><b>'+t.toLocaleDateString('en-US',{weekday:'short'})+'</b> '+dt(d.date)+(d.edited?'<em>changed</em>':d.by&&S.role==='staff'?'<em>by you</em>':'')+'</span>'+(d.state==='in'?cell(d.has,10)+cell(d.out,5)+cell(d.inn,5)+cell(d.right,d.total):'<span class="dw '+d.state+'">'+(d.state==='missed'?'Missed':d.state==='away'?'Away':'Not in yet today')+'</span>')+'</div>'}).join('')+'</div>'}
+    return'<div class="dr'+(S.role==='staff'?' tap" tabindex="0" onkeydown="if(event.key===\'Enter\')this.click()" onclick="edit('+q(d.id||'')+',\''+d.date+'\')':'')+'" role="row"><span class="dd"><b>'+t.toLocaleDateString('en-US',{weekday:'short'})+'</b> '+dt(d.date)+(d.edited?'<em>changed</em>':d.by&&S.role==='staff'?'<em>by you</em>':'')+'</span>'+(d.state==='in'?cell(d.has,10)+cell(d.out,5)+cell(d.inn,5)+cell(d.right,d.total):'<span class="dw '+d.state+'">'+(d.state==='missed'?'Missed':d.state==='away'?'Away':'Not in yet today')+(S.role==='staff'&&!d.id&&d.state!=='in'?'<button class="aw1" onclick="event.stopPropagation();act(\'away\',{date:\''+d.date+'\',name:detail},this)" onkeydown="event.stopPropagation()">'+(d.state==='away'?'Not away':'Mark away')+'</button>':'')+'</span>')+'</div>'}).join('')+'</div>'}
 var OPEN={};
 function fold(id,title,sub,body){return'<details class="card fold"'+((OPEN[id]===undefined?wide()&&id!=='all':OPEN[id])?' open':'')+' ontoggle="OPEN[\''+id+'\']=this.open"><summary><span>'+title+'</span><span class="mut">'+sub+'</span></summary>'+body+'</details>'}
-function dash(s,res){var c=s.periods[s.periods.length-1],p=s.periods[s.periods.length-2],me=S.role==='bochur';
+var myWk=null;   // the weeks a bochur is looking at; staff use the same choice as the Class page
+function pickWk(v){if(S.role==='staff')S.periods.forEach(function(p,i){if(p.start===v)per=i});else myWk=v;draw()}
+function dash(s,res){var me=S.role==='bochur',P=s.periods,want=me?myWk:(S.periods[per]||{}).start,at=P.length-1;P.forEach(function(x,i){if(x.start===want)at=i});
+  var c=P[at],p=P[at-1],last=at===P.length-1,noH=c&&c.hach==null&&/hachona/.test(s.skip||'');
   if(!c)return(res||'')+'<div class="card"><h2>Grades start after the first check-in</h2></div>';
-  return (res?'<div class="sec sr"><h2>Today</h2><span class="mut">Yasher koach!</span></div>'+res:'')+'<h2 class="sec">'+(c.end>=s.today.date?'These two weeks':'Last two weeks')+'</h2><div class="two g">'+gradeCard('Chavrusa grade',c.label,c,p,1)+hachCard(c,p)+'</div><h2 class="sec">Look closer</h2>'+
-  fold('days','Day by day','Logged '+c.logged+' of '+c.days,(me?'':'<p class="mut" style="margin-top:0">Tap a day to change a grade.</p>')+strip(s.strip))+
+  return (res?'<div class="sec sr"><h2>Today</h2><span class="mut">Yasher koach!</span></div>'+res:'')+'<div class="sec sr"><h2>'+(!last?'Week '+wk(c.label):c.end>=s.today.date?'These two weeks':'Last two weeks')+'</h2>'+(P.length>1?'<select class="wsel" aria-label="Weeks" onchange="pickWk(this.value)">'+P.slice().reverse().map(function(x){return'<option value="'+x.start+'"'+(x===c?' selected':'')+'>'+h(x.label)+'</option>'}).join('')+'</select>':'')+'</div><div class="'+(noH?'':'two g')+'">'+gradeCard('Chavrusa grade',c.label,c,p,1,!last)+(noH?'':hachCard(c,p,!last))+'</div><h2 class="sec">Look closer</h2>'+
+  fold('days','Day by day','Logged '+c.logged+' of '+c.days,(me?'':'<p class="mut" style="margin-top:0">Tap a day to change a grade.</p>')+strip(s.strips?s.strips[at]:s.strip))+
   fold('year',(me?'Your':'His')+' year','Every two weeks',bars(s.periods))+
   fold('all','Every check-in',String(s.entries.length),'<div class="scroll"><table><tr><th>Day</th><th>Hasmoda</th><th>Outside</th><th>Inside</th><th>Hachona</th></tr>'+s.entries.slice().reverse().map(function(e){var f=function(x){return x==null?'–':x};return'<tr><td>'+(me?dt(e.date):'<button onclick="edit('+q(e.id)+',\''+e.date+'\')">'+dt(e.date)+'</button>')+(e.edited?' <em>changed</em>':'')+'</td><td>'+f(e.has)+'</td><td>'+f(e.out)+'</td><td>'+f(e.inn)+'</td><td>'+(e.total?e.right+' / '+e.total:'–')+'</td></tr>'}).join('')+'</table></div>')}
 
@@ -546,7 +557,7 @@ var WQ=matchMedia('(min-width:1000px)');function wide(){return!!S&&S.role==='sta
 WQ.addEventListener('change',function(){if(S)draw()});
 function setPer(){if(per==null){per=S.periods.length-1;S.periods.forEach(function(p,i){if(p.start<=S.date&&p.end>=S.date)per=i})}}
 function refresh(){if(busy||pend||AS)return;busy=true;call('state').then(function(r){busy=false;if(S&&S.role==='staff'&&tab==='today'&&!detail&&!document.querySelector('dialog[open]')&&!document.querySelector('main button:disabled')&&JSON.stringify(r.state)!==JSON.stringify(S)){S=r.state;draw()}}).catch(function(){busy=false})}
-function go(t){tab=t;detail=null;draw();goTop();if(t==='today')refresh()}
+function go(t){if(t!=='class')per=null;tab=t;detail=null;draw();goTop();if(t==='today')refresh()}
 var TABS=[['day','Set the day','<rect x="3.500" y="5" width="17" height="15.500" rx="4"/><path d="M3.500 10h17M8 2.800v4M16 2.800v4"/>'],['today','Today','<circle cx="12" cy="12" r="9"/><path d="M8 12.3l2.800 2.800L16.200 9.500"/>'],['class','Class','<path d="M5 20v-6M12 20V4M19 20v-10"/>']];
 function tabBar(){return'<nav class="tabs" aria-label="Sections">'+TABS.map(function(x){return'<button aria-pressed="'+(!detail&&tab===x[0])+'" onclick="go(\''+x[0]+'\')"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+x[2]+'</svg>'+x[1]+'</button>'}).join('')+'</nav>'}
 function side(){
@@ -629,15 +640,17 @@ function talk(){return S.bochurim.map(function(b){var c=b.stats[per],p=per?b.sta
     return{b:b,w:w,n:n}}).filter(function(x){return x.w.length}).sort(function(x,y){return y.n-x.n}).slice(0,6)}
 function tClass(){return wkCard()+clsTop()+talkCard()+clsYear()+everyone()+'<p id="err" class="err" role="alert"></p>'+clsSet()}
 function clsYear(){return fold('cyear','Class over the year','Every two weeks',bars(S.periods.map(function(p,i){return clsP(i)}).slice(0,per+1)))}
+// Green went up, red went down, yellow is the same or within 2 points
+function tone(d){return d>2?'gr':d<-2?'rd':'yl'}
 function everyone(){
   var L=S.bochurim.map(function(b){var x=b.stats[per];return{b:b,s:x,d:per?diff(x.final,b.stats[per-1].final):null}});
   if(sortBy!=='name')L.sort(function(x,y){var f=function(z){var v=sortBy==='d'?z.d:z.s[sortBy];return v==null?(sortBy==='missed'?-1:999):v};return sortBy==='missed'?f(y)-f(x):f(x)-f(y)});
   var H=[['name','Name'],['final','Grade'],['d','Change'],['missed','Missed'],['has','Hasmoda'],['out','Outside'],['inn','Inside'],['hach','Hachona']];
   var cell=function(v,x){return'<td class="'+(v==null?'':v<60?'low':v>=90?'hi':'')+'">'+(v==null?'–':x?'<span class="num">'+v+'</span>':v+'%')+'</td>'};
   return '<div class="card"><h2>Everyone</h2><p class="mut" style="margin:0 0 8px">Tap a heading to sort, or a name to open it. Red is under 60, blue is 90 and up.</p><div class="scroll"><table><tr>'+H.map(function(x){return'<th><button aria-pressed="'+(sortBy===x[0])+'" onclick="sortBy=\''+x[0]+'\';draw()">'+x[1]+'</button></th>'}).join('')+'</tr>'+
-  L.map(function(x){var s=x.s;return'<tr><td><button onclick="openB('+q(x.b.name)+')">'+h(x.b.name)+'</button></td>'+cell(s.final,1)+'<td>'+(x.d==null?'–':x.d>0?'▲ '+x.d:x.d<0?'▼ '+-x.d:'0')+'</td><td class="'+(s.logged&&s.missed>=3?'low':'')+'">'+(s.logged?s.missed:'all')+'</td>'+cell(s.has)+cell(s.out)+cell(s.inn)+cell(s.hach)+'</tr>'}).join('')+'</table></div></div>'}
+  L.map(function(x){var s=x.s;return'<tr><td><button onclick="openB('+q(x.b.name)+')">'+h(x.b.name)+'</button></td>'+cell(s.final,1)+'<td>'+(x.d==null?'–':'<span class="ch '+tone(x.d)+'">'+(x.d>0?'▲ '+x.d:x.d<0?'▼ '+-x.d:'Same')+'</span>')+'</td><td class="'+(s.logged&&s.missed>=3?'low':'')+'">'+(s.logged?s.missed:'all')+'</td>'+cell(s.has)+cell(s.out)+cell(s.inn)+cell(s.hach)+'</tr>'}).join('')+'</table></div></div>'}
 function wkCard(){return '<div class="card"><label class="f" style="margin:0"><span>Weeks</span><select onchange="per=+this.value;draw()">'+S.periods.map(function(p,i){return'<option value="'+i+'"'+(i===per?' selected':'')+'>'+h(p.label)+'</option>'}).join('')+'</select></label></div>'}
-function clsTop(){var c=clsP(per),o=clsP(per-1);return '<div class="two g">'+gradeCard('Class average','',c,o)+hachCard(c,o)+'</div>'}
+function clsTop(){var c=clsP(per),o=clsP(per-1);return '<div class="two g clsp">'+gradeCard('Class average','',c,o)+hachCard(c,o)+'</div>'}
 function talkCard(){var T=talk();return '<div class="card"><h2>Worth a conversation</h2>'+(T.length?T.map(function(x){return'<div class="who"><div><button class="plain" style="padding-bottom:0;min-height:36px" onclick="openB('+q(x.b.name)+')">'+h(flip(x.b.name))+'</button><div class="mut">'+x.w.join('. ')+'</div></div></div>'}).join(''):'<p class="mut">Nobody stands out these weeks.</p>')+'</div>'}
 function clsSet(){return '<div class="sets">'+(function(){var L=S.bochurim.filter(function(b){return!b.hasPw});return'<div class="card"><h2>Passcodes</h2><p class="mut" style="margin:0">'+(L.length?'Each bochur picks his own the first time. Still to pick ('+L.length+'): '+L.map(function(b){return h(flip(b.name))}).join(', ')+'.':'Everyone has picked a passcode.')+' If someone forgets his, open his name above.</p></div>'})()+
   '<div class="card"><h2>My staff passcode</h2><div class="row"><input class="grow" style="width:auto" id="sp" type="password" inputmode="numeric" pattern="[0-9]*" aria-label="New staff passcode" placeholder="New passcode, numbers only" autocomplete="new-password"><button onclick="act(\'staffPassword\',{pw:document.getElementById(\'sp\').value},this,function(s){S=s;draw();document.getElementById(\'err\').textContent=\'Staff passcode changed.\'})">Change</button></div></div>'+
@@ -645,13 +658,15 @@ function clsSet(){return '<div class="sets">'+(function(){var L=S.bochurim.filte
   '<div class="card"><h2>Add the next weeks</h2><label class="f"><span>Name</span><input id="pl" dir="auto" placeholder="Week 17-18, ..."></label><div class="row"><label class="f grow"><span>From</span><input type="date" id="ps"></label><label class="f grow"><span>To</span><input type="date" id="pe"></label></div><button onclick="act(\'addPeriod\',{label:document.getElementById(\'pl\').value,start:document.getElementById(\'ps\').value,end:document.getElementById(\'pe\').value},this)">Add</button></div></div>'}
 function person(){var b=S.bochurim.filter(function(x){return x.name===detail})[0];
   return band(h(flip(b.name)),'Logged '+V.entries.length+' check-ins this year','<button onclick="detail=null;draw()">Back</button>')+'<main class="wrap lift">'+respCard(b)+dash(V)+acctCard(b)+'</main>'}
-function respCard(b){return '<div class="card"><div><h2>Responsible for</h2><div class="mut" style="margin-bottom:10px">For his daily reading, once that\'s added.</div><div class="seg">'+['gemara','rashi','tosfos'].map(function(k){return'<button aria-pressed="'+b[k]+'" onclick="setPart(\''+k+'\')">'+LAB[k]+'</button>'}).join('')+'</div></div></div>'}
+function hasSkip(b,k){return(b.skip||'').split(',').indexOf(k)>=0}
+function setSkip(k){var b=S.bochurim.filter(function(x){return x.name===detail})[0],l=(b.skip||'').split(',').filter(Boolean),i=l.indexOf(k);if(i<0)l.push(k);else l.splice(i,1);act('parts',{name:b.name,gemara:b.gemara,rashi:b.rashi,tosfos:b.tosfos,skip:l.join(',')})}
+function respCard(b){return '<div class="card"><h2>His check-in asks for</h2><div class="seg" style="margin:10px 0 22px"><button aria-pressed="true" disabled style="opacity:1">Hasmoda</button>'+[['chazora','Chazora'],['hachona','Hachona']].map(function(x){return'<button aria-pressed="'+!hasSkip(b,x[0])+'" onclick="setSkip(\''+x[0]+'\')">'+x[1]+'</button>'}).join('')+'</div><div><h2>Responsible for</h2><div class="mut" style="margin-bottom:10px">For his daily reading, once that\'s added.</div><div class="seg">'+['gemara','rashi','tosfos'].map(function(k){return'<button aria-pressed="'+b[k]+'" onclick="setPart(\''+k+'\')">'+LAB[k]+'</button>'}).join('')+'</div></div></div>'}
 function acctCard(b){return '<div class="card"><h2>His account</h2><p class="mut" style="margin:0 0 12px">'+(b.hasPw?'He has picked a passcode.':'He will pick a passcode the next time he signs in.')+'</p><p id="err" class="err" role="alert"></p>'+'<div class="row" style="margin-bottom:10px"><button class="go" onclick="openAs(\'see\')">See his screen</button>'+(V.today.open&&!V.today.entry&&!V.today.away?'<button onclick="openAs(\'fill\')">Check in for him</button>':'')+'</div>'+(b.hasPw?'<button onclick="act(\'clearPassword\',{name:detail},this)">Let him pick a new passcode</button> ':'')+(b.entry?'<button onclick="act(\'reopen\',{name:detail},this,function(s){S=s;openB(detail)})">Let him redo today</button> ':'')+
   '<button class="bad" onclick="if(this.dataset.s){act(\'remove\',{name:detail},this,function(s){S=s;detail=null;draw()})}else{this.dataset.s=1;this.textContent=\'Tap again to remove him\'}">Remove from class</button></div>'}
 function setPart(k){var b=S.bochurim.filter(function(x){return x.name===detail})[0],p={name:b.name,gemara:b.gemara,rashi:b.rashi,tosfos:b.tosfos};p[k]=!p[k];act('parts',p)}
 draw();getNames();
 // An open app checks for a newer version, and loads it when nobody is in the middle of something
-var VER='549bd9aba2',newer=false;
+var VER='79c839b1cc',newer=false;
 function look(){if(window.PREVIEW||VER.indexOf('_')===0)return;fetch('version.json?'+Date.now(),{cache:'no-store'}).then(function(r){return r.json()}).then(function(v){if(v.v!==VER){newer=true;upd()}}).catch(function(){})}
 function upd(){if(!newer)return;var n=document.getElementById('n');if(!S&&(!n||!n.value)&&location.search!=='?'+'u'+VER){location.replace(location.pathname+'?u'+VER);return}
   if(S&&S.role==='staff'&&!document.getElementById('upd')){var b=document.createElement('button');b.id='upd';b.textContent='Update ready. Tap to load it';b.onclick=function(){location.replace(location.pathname+'?u'+VER)};document.body.appendChild(b)}}
