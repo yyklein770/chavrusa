@@ -353,7 +353,8 @@ function writeAll_(ss, t, rows) {
   sh.getRange(1, 1, out.length, COLS[t].length).setValues(out);
   sh.setFrozenRows(1);
 }
-// The data is kept in Google's fast memory for 10 minutes, so most requests don't have to read the spreadsheet.
+// The data is kept in Google's fast memory, so most requests don't have to read the spreadsheet. It is read again
+// once it is a minute old, so changes made in the spreadsheet itself (like absences) show up within about a minute.
 // Only whoever holds the lock may store it, so an older copy can never replace a newer one.
 function memGet_() {
   try {
@@ -361,13 +362,14 @@ function memGet_() {
     var keys = []; for (var i = 0; i < n; i++) keys.push('d2_' + i);
     var all = cache.getAll(keys), str = '';
     for (var k = 0; k < n; k++) { if (all['d2_' + k] === undefined || all['d2_' + k] === null) return null; str += all['d2_' + k]; }
-    return JSON.parse(str);
+    var d = JSON.parse(str);
+    return Date.now() - d.at < 60000 ? d : null;
   } catch (e) { return null; }
 }
 function memPut_(d) {
   var cache = CacheService.getScriptCache();
   try {
-    var str = JSON.stringify({ bochurim: d.bochurim, checkins: d.checkins, days: d.days, absent: d.absent, periods: d.periods, settings: d.settings }), o = {}, n = 0;
+    var str = JSON.stringify({ bochurim: d.bochurim, checkins: d.checkins, days: d.days, absent: d.absent, periods: d.periods, settings: d.settings, at: d.at || Date.now() }), o = {}, n = 0;
     for (var i = 0; i < str.length; i += 30000) o['d2_' + n++] = str.slice(i, i + 30000);
     cache.remove('d2n'); cache.putAll(o, 600); cache.put('d2n', String(n), 600);
   } catch (e) { cache.remove('d2n'); }
@@ -379,7 +381,7 @@ function load_(held) {
     if (!held) { lock = LockService.getScriptLock(); if (!lock.tryLock(50)) lock = null; }
     try { d = read_(); if (held || lock) memPut_(d); } finally { if (lock) lock.releaseLock(); }
   }
-  return makeDb(d, function (t, op, id, row) {
+  var at = d.at, db = makeDb(d, function (t, op, id, row) {
     ss = ss || ss_();
     var sh = ss.getSheetByName(t), n = COLS[t].length;
     if (op === 'add') {
@@ -393,16 +395,27 @@ function load_(held) {
       if (op === 'del') sh.deleteRow(i + 1); else { sh.getRange(i + 1, 1, 1, n).setValues([toRow_(t, row)]); return; }
     }
   });
+  db.at = at;
+  return db;
 }
 
 // The page itself lives on GitHub and talks to this address. Nothing comes back without a valid sign-in.
 function doGet() { return ContentService.createTextOutput('Chavrusa app is running.'); }
+function sig_(d) {
+  var s = JSON.stringify([d.absent.map(function (a) { return a.date + a.name; }).sort(), d.checkins.map(function (c) { return [c.id, c.out, c.inn, c.has, c.right, c.total].join(); }).sort()]);
+  return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8));
+}
 function read_() {
   var ss = ss_(), d = {};
   Object.keys(COLS).forEach(function (t) {
     d[t] = ss.getSheetByName(t).getDataRange().getDisplayValues().slice(1).filter(function (r) { return r[0]; }).map(function (r) { return fromRow_(t, r); });
   });
   var s = {}; d.settings.forEach(function (r) { s[r.key] = r.value; }); d.settings = s;
+  // Absences can be written in by hand or by an assistant, so dates like 12/21/2026 are fine too
+  d.absent.forEach(function (a) { var m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(a.date); if (m) a.date = m[3] + '-' + ('0' + m[1]).slice(-2) + '-' + ('0' + m[2]).slice(-2); a.name = cleanName(a.name); });
+  d.at = Date.now();
+  var pr = PropertiesService.getScriptProperties();
+  if (pr.getProperty('SIG') !== sig_(d)) pr.setProperty('GRADED', '');      // something was changed in the sheet, so the grade tabs need a refresh
   return d;
 }
 function doPost(e) {
@@ -423,7 +436,7 @@ function grades_(db, now) {
     put('Grades', GRADE_COLS, rows);
     put('Date_Ranges', ['Label', 'Start Date', 'End Date'], db.periods.map(function (p) { return [p.label, p.start, p.end]; }));
     if (!ss.getSheetByName('Summary')) summary_(ss, db, now);
-    PropertiesService.getScriptProperties().setProperty('GRADED', now.date);
+    PropertiesService.getScriptProperties().setProperties({ GRADED: now.date, SIG: sig_(db) });
   } catch (e) { console.error('grades: ' + e.message); }
 }
 function summary_(ss, db, now) {      // same cells as the old Summary tab: pick the weeks in B1
