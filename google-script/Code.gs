@@ -57,7 +57,7 @@ function stats(db, name, p, today) {
   return { label: p.label, start: p.start, end: p.end, out: rnd(out), inn: rnd(inn), has: rnd(has), hach: rnd(hach),
     grade: rnd(grade), pts: K.map(function (x, i) { return { k: x[0], got: got[i], max: Math.round(100 * x[2] / w) }; }),
     share: grade === null ? null : [(has === null ? grade : has) / 2, (out === null ? grade : out) / 4, (inn === null ? grade : inn) / 4],
-    avgs: [avg(mine.map(function (c) { return c.out; })), avg(mine.map(function (c) { return c.inn; })), avg(mine.map(function (c) { return c.has; })), hach === null ? null : hach / 50], days: days.length, logged: Object.keys(logged).length, missed: missed, cut: cut,
+    avgs: [avg(mine.map(function (c) { return c.out; })), avg(mine.map(function (c) { return c.inn; })), avg(mine.map(function (c) { return c.has; })), hach === null ? null : hach / 50], days: days.length, logged: Object.keys(logged).length, missed: missed, away: days.filter(function (d) { return !logged[d] && away[d]; }).length, cut: cut,
     final: grade === null ? null : Math.round(Math.max(0, grade - cut)),
     hasFinal: has === null ? null : Math.round(Math.max(0, has - cut)) };
 }
@@ -83,7 +83,10 @@ function streak(db, name, today) {
 }
 
 function find(list, k, v) { for (var i = 0; i < list.length; i++) if (list[i][k] === v) return list[i]; return null; }
+// Some bochurim aren't asked everything. b.skip lists what is left out: chazora, hachona
+function skips(b, k) { return String(b && b.skip || '').split(',').indexOf(k) >= 0; }
 function myQuestions(day, b) {
+  if (skips(b, 'hachona')) return [];
   return (day.questions || []).map(function (q, i) { return { i: i, part: q.part, q: q.q, options: q.options, correct: q.correct }; })
     .filter(function (q) { return q.part === 'all' || b[q.part]; });
 }
@@ -97,7 +100,7 @@ function bochurView(db, name, now) {
   var entry = db.checkins.filter(function (c) { return c.name === name && c.date === now.date; }).pop() || null;
   var today = { date: now.date, open: !!day, entry: entry, away: db.absent.some(function (a) { return a.name === name && a.date === now.date; }) };
   if (day) {
-    today.chazora = !!day.chazora;
+    today.chazora = !!day.chazora && !skips(b, 'chazora');
     // The right answers never leave the server. After he submits he gets only his score, since others may not have taken it yet.
     today.questions = entry ? [] : myQuestions(day, b).map(function (q) { return { i: q.i, part: q.part, q: q.q, options: q.options }; });
   }
@@ -112,7 +115,7 @@ function bochurView(db, name, now) {
       today.moved = { from: was.final, to: cur.final, part: best && best.k };
     }
   }
-  return { role: 'bochur', name: name, parts: PARTS.filter(function (p) { return b[p]; }), today: today, periods: ps, strip: dayStrip(db, name, ps[ps.length - 1], now), streak: streak(db, name, now.date),
+  return { role: 'bochur', name: name, parts: PARTS.filter(function (p) { return b[p]; }), today: today, periods: ps, skip: b.skip || '', strip: dayStrip(db, name, ps[ps.length - 1], now), strips: ps.map(function (p) { return dayStrip(db, name, p, now); }), streak: streak(db, name, now.date),
     entries: db.checkins.filter(function (c) { return c.name === name; }).sort(function (a, c) { return a.date < c.date ? -1 : a.date > c.date ? 1 : 0; })
       .map(function (c) { return { id: c.id, date: c.date, out: c.out, inn: c.inn, has: c.has, right: c.right, total: c.total, note: c.note, edited: !!c.said }; }) };
 }
@@ -123,7 +126,7 @@ function staffView(db, now) {
   return { role: 'staff', date: now.date, periods: ps, allPeriods: db.periods,
     bochurim: act.map(function (b) {
       var e = db.checkins.filter(function (c) { return c.name === b.name && c.date === now.date; }).pop() || null;
-      return { name: b.name, gemara: !!b.gemara, rashi: !!b.rashi, tosfos: !!b.tosfos, hasPw: !!b.hash, entry: e,
+      return { name: b.name, gemara: !!b.gemara, rashi: !!b.rashi, tosfos: !!b.tosfos, skip: b.skip || '', hasPw: !!b.hash, entry: e,
         away: db.absent.some(function (a) { return a.name === b.name && a.date === now.date; }),
         stats: ps.map(function (p) { return stats(db, b.name, p, now.date); }) };
     }),
@@ -143,9 +146,10 @@ function checkIn(db, b, p, now, by) {
   if (!day) throw new Error("Today's check-in isn't open yet.");
   if (db.checkins.some(function (c) { return c.name === b.name && c.date === now.date; })) throw new Error(by ? 'He already checked in today.' : 'You already checked in today.');
   if (!p.confirm) throw new Error('Please confirm that this is honest.');
-  var e = { id: now.date + '|' + b.name, date: now.date, name: b.name, out: day.chazora ? num(p.out, 5) : null, inn: day.chazora ? num(p.inn, 5) : null,
+  var chz = day.chazora && !skips(b, 'chazora');
+  var e = { id: now.date + '|' + b.name, date: now.date, name: b.name, out: chz ? num(p.out, 5) : null, inn: chz ? num(p.inn, 5) : null,
     has: num(p.has, 10), answers: {}, note: String(p.note || '').slice(0, 500), ts: now.ts, by: by };
-  if (e.has === null || (day.chazora && (e.out === null || e.inn === null))) throw new Error('Please answer every question.');
+  if (e.has === null || (chz && (e.out === null || e.inn === null))) throw new Error('Please answer every question.');
   myQuestions(day, b).forEach(function (q) {
     if (p.answers[q.i] === undefined) throw new Error('Please answer every question.');
     e.answers[q.i] = Number(p.answers[q.i]);
@@ -194,11 +198,13 @@ function handle(db, who, action, p, now, sys) {
     db.save('days', d);
     db.checkins.forEach(function (c) {          // fixing an answer key re-grades whoever already checked in
       var cb = find(db.bochurim, 'name', c.name);
-      if (c.date !== p.date || !cb || !c.answers || c.said) return;      // a grade changed by hand stays
+      if (c.date !== p.date || !cb || !c.answers || !Object.keys(c.answers).length || skips(cb, 'hachona') || c.said) return;      // a grade changed by hand stays
       var g2 = gradeEntry(d, cb, c.answers);
       if (g2.right !== c.right || g2.total !== c.total) { c.right = g2.right; c.total = g2.total; db.save('checkins', c); }
     });
-  } else if (action === 'parts') { PARTS.forEach(function (k) { t[k] = !!p[k]; }); db.save('bochurim', t);
+  } else if (action === 'parts') { PARTS.forEach(function (k) { t[k] = !!p[k]; });
+    if (p.skip !== undefined) t.skip = ['chazora', 'hachona'].filter(function (k) { return String(p.skip).split(',').indexOf(k) >= 0; }).join(',');
+    db.save('bochurim', t);
   } else if (action === 'password') {
     if (!/^\d{4,12}$/.test(String(p.pw || ''))) throw new Error('A passcode is 4 or more numbers.');
     setPw(db, t, p.pw, sys);
@@ -244,7 +250,7 @@ function handle(db, who, action, p, now, sys) {
 
 // What the staff page needs to work everything out by itself. No passcodes: hash only says whether he has one.
 function pack(db) {
-  return { bochurim: db.bochurim.map(function (b) { return { name: b.name, gemara: b.gemara, rashi: b.rashi, tosfos: b.tosfos, active: b.active, salt: '', hash: b.hash ? '1' : '' }; }),
+  return { bochurim: db.bochurim.map(function (b) { return { name: b.name, gemara: b.gemara, rashi: b.rashi, tosfos: b.tosfos, active: b.active, skip: b.skip || '', salt: '', hash: b.hash ? '1' : '' }; }),
     checkins: db.checkins, days: db.days, absent: db.absent, periods: db.periods, settings: {} };
 }
 function makeDb(data, onChange) {
@@ -296,7 +302,7 @@ var SRC_FORM = 'FORM_ID';
 var SRC_CHECKINS = 'SHEET_ID';
 var TZ = 'America/Los_Angeles';
 var COLS = {
-  bochurim: ['name', 'gemara', 'rashi', 'tosfos', 'active', 'salt', 'hash'],
+  bochurim: ['name', 'gemara', 'rashi', 'tosfos', 'active', 'salt', 'hash', 'skip'],
   checkins: ['id', 'date', 'name', 'out', 'inn', 'has', 'right', 'total', 'answers', 'note', 'ts', 'said', 'by'],
   days: ['date', 'gemara', 'rashi', 'tosfos', 'chazora', 'questions'],
   absent: ['id', 'date', 'name'],
@@ -351,10 +357,10 @@ function writeAll_(ss, t, rows) {
 // Only whoever holds the lock may store it, so an older copy can never replace a newer one.
 function memGet_() {
   try {
-    var cache = CacheService.getScriptCache(), n = Number(cache.get('dbn') || 0); if (!n) return null;
-    var keys = []; for (var i = 0; i < n; i++) keys.push('db' + i);
+    var cache = CacheService.getScriptCache(), n = Number(cache.get('d2n') || 0); if (!n) return null;
+    var keys = []; for (var i = 0; i < n; i++) keys.push('d2_' + i);
     var all = cache.getAll(keys), str = '';
-    for (var k = 0; k < n; k++) { if (all['db' + k] === undefined || all['db' + k] === null) return null; str += all['db' + k]; }
+    for (var k = 0; k < n; k++) { if (all['d2_' + k] === undefined || all['d2_' + k] === null) return null; str += all['d2_' + k]; }
     return JSON.parse(str);
   } catch (e) { return null; }
 }
@@ -362,11 +368,11 @@ function memPut_(d) {
   var cache = CacheService.getScriptCache();
   try {
     var str = JSON.stringify({ bochurim: d.bochurim, checkins: d.checkins, days: d.days, absent: d.absent, periods: d.periods, settings: d.settings }), o = {}, n = 0;
-    for (var i = 0; i < str.length; i += 30000) o['db' + n++] = str.slice(i, i + 30000);
-    cache.remove('dbn'); cache.putAll(o, 600); cache.put('dbn', String(n), 600);
-  } catch (e) { cache.remove('dbn'); }
+    for (var i = 0; i < str.length; i += 30000) o['d2_' + n++] = str.slice(i, i + 30000);
+    cache.remove('d2n'); cache.putAll(o, 600); cache.put('d2n', String(n), 600);
+  } catch (e) { cache.remove('d2n'); }
 }
-function memDrop_() { CacheService.getScriptCache().remove('dbn'); }
+function memDrop_() { CacheService.getScriptCache().remove('d2n'); }
 function load_(held) {
   var d = memGet_(), ss = null, lock = null;
   if (!d) {
@@ -413,7 +419,7 @@ function grades_(db, now) {
       if (all.length > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), all.length - sh.getMaxRows());
       sh.clearContents(); sh.getRange(1, 1, all.length, head.length).setValues(all); sh.setFrozenRows(1);
     };
-    ss.getSheetByName('checkins').getRange('L1:M1').setValues([['said', 'by']]);
+    ss.getSheetByName('checkins').getRange('L1:M1').setValues([['said', 'by']]); ss.getSheetByName('bochurim').getRange('H1').setValue('skip');
     put('Grades', GRADE_COLS, rows);
     put('Date_Ranges', ['Label', 'Start Date', 'End Date'], db.periods.map(function (p) { return [p.label, p.start, p.end]; }));
     if (!ss.getSheetByName('Summary')) summary_(ss, db, now);
