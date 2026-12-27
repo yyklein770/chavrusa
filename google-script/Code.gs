@@ -67,7 +67,7 @@ function dayStrip(db, name, p, now) {
   if (!p) return [];
   return classDays(db, p.start, p.end).map(function (d) {
     var c = db.checkins.filter(function (x) { return x.name === name && x.date === d; }).pop();
-    return { date: d, id: c ? c.id : null, edited: !!(c && c.said), has: c ? c.has : null, out: c ? c.out : null, inn: c ? c.inn : null, right: c ? c.right : null, total: c ? c.total : null, state: c ? 'in' : db.absent.some(function (a) { return a.name === name && a.date === d; }) ? 'away' : d === now.date ? 'open' : 'missed' };
+    return { date: d, id: c ? c.id : null, edited: !!(c && c.said), by: c && c.by || '', has: c ? c.has : null, out: c ? c.out : null, inn: c ? c.inn : null, right: c ? c.right : null, total: c ? c.total : null, state: c ? 'in' : db.absent.some(function (a) { return a.name === name && a.date === d; }) ? 'away' : d === now.date ? 'open' : 'missed' };
   });
 }
 
@@ -138,25 +138,33 @@ function num(x, max) {
 }
 function setPw(db, b, pw, sys) { b.salt = sys.random(); b.hash = sys.hash(b.salt, String(pw)); db.save('bochurim', b); }
 
+function checkIn(db, b, p, now, by) {
+  var day = find(db.days, 'date', now.date);
+  if (!day) throw new Error("Today's check-in isn't open yet.");
+  if (db.checkins.some(function (c) { return c.name === b.name && c.date === now.date; })) throw new Error(by ? 'He already checked in today.' : 'You already checked in today.');
+  if (!p.confirm) throw new Error('Please confirm that this is honest.');
+  var e = { id: now.date + '|' + b.name, date: now.date, name: b.name, out: day.chazora ? num(p.out, 5) : null, inn: day.chazora ? num(p.inn, 5) : null,
+    has: num(p.has, 10), answers: {}, note: String(p.note || '').slice(0, 500), ts: now.ts, by: by };
+  if (e.has === null || (day.chazora && (e.out === null || e.inn === null))) throw new Error('Please answer every question.');
+  myQuestions(day, b).forEach(function (q) {
+    if (p.answers[q.i] === undefined) throw new Error('Please answer every question.');
+    e.answers[q.i] = Number(p.answers[q.i]);
+  });
+  var g = gradeEntry(day, b, e.answers); e.right = g.right; e.total = g.total;
+  db.add('checkins', e);
+}
+// Changes whenever a passcode does, so anyone signed in with the old one is signed out
+function stamp(db, who) {
+  if (who.role === 'staff') return db.settings.staffSalt || '';
+  var b = find(db.bochurim, 'name', who.name);
+  return b && b.active && b.salt ? b.salt : null;
+}
 // who = {role:'bochur', name} or {role:'staff'}
 function handle(db, who, action, p, now, sys) {
   if (who.role === 'bochur') {
     var b = find(db.bochurim, 'name', who.name);
     if (!b || !b.active) throw new Error('This name is no longer active. Speak to Rabbi Klein.');
-    if (action === 'submit') {
-      var day = find(db.days, 'date', now.date);
-      if (!day) throw new Error("Today's check-in isn't open yet.");
-      if (db.checkins.some(function (c) { return c.name === b.name && c.date === now.date; })) throw new Error('You already checked in today.');
-      if (!p.confirm) throw new Error('Please confirm that this is honest.');
-      var e = { id: now.date + '|' + b.name, date: now.date, name: b.name, out: day.chazora ? num(p.out, 5) : null, inn: day.chazora ? num(p.inn, 5) : null,
-        has: num(p.has, 10), answers: {}, note: String(p.note || '').slice(0, 500), ts: now.ts };
-      if (e.has === null || (day.chazora && (e.out === null || e.inn === null))) throw new Error('Please answer every question.');
-      myQuestions(day, b).forEach(function (q) {
-        if (p.answers[q.i] === undefined) throw new Error('Please answer every question.');
-        e.answers[q.i] = Number(p.answers[q.i]);
-      });
-      var g = gradeEntry(day, b, e.answers); e.right = g.right; e.total = g.total;
-      db.add('checkins', e);
+    if (action === 'submit') { checkIn(db, b, p, now, '');
     } else if (action !== 'state') throw new Error('Not allowed.');
     return bochurView(db, b.name, now);
   }
@@ -166,6 +174,12 @@ function handle(db, who, action, p, now, sys) {
     var bv = bochurView(db, p.name, now); bv.said = {};
     db.checkins.forEach(function (c) { if (c.name === p.name && c.said) bv.said[c.id] = c.said; });      // what he wrote himself, for staff only
     return bv;
+  }
+  if (action === 'checkinFor') {
+    if (!t || !t.active) throw new Error('Choose a bochur.');
+    if (db.absent.some(function (a) { return a.name === t.name && a.date === now.date; })) throw new Error('He is marked away today. Undo that first.');
+    checkIn(db, t, p, now, 'staff');
+    return bochurView(db, t.name, now);
   }
   if (action === 'saveDay') {
     if (!/^\d{4}-\d\d-\d\d$/.test(p.date)) throw new Error('Pick a date.');
@@ -228,6 +242,11 @@ function handle(db, who, action, p, now, sys) {
   return v;
 }
 
+// What the staff page needs to work everything out by itself. No passcodes: hash only says whether he has one.
+function pack(db) {
+  return { bochurim: db.bochurim.map(function (b) { return { name: b.name, gemara: b.gemara, rashi: b.rashi, tosfos: b.tosfos, active: b.active, salt: '', hash: b.hash ? '1' : '' }; }),
+    checkins: db.checkins, days: db.days, absent: db.absent, periods: db.periods, settings: {} };
+}
 function makeDb(data, onChange) {
   var key = { bochurim: 'name', checkins: 'id', days: 'date', absent: 'id', periods: 'label' }, db = data;
   db.add = function (t, r) { db[t].push(r); onChange && onChange(t, 'add', r[key[t]], r); };
@@ -278,7 +297,7 @@ var SRC_CHECKINS = 'SHEET_ID';
 var TZ = 'America/Los_Angeles';
 var COLS = {
   bochurim: ['name', 'gemara', 'rashi', 'tosfos', 'active', 'salt', 'hash'],
-  checkins: ['id', 'date', 'name', 'out', 'inn', 'has', 'right', 'total', 'answers', 'note', 'ts', 'said'],
+  checkins: ['id', 'date', 'name', 'out', 'inn', 'has', 'right', 'total', 'answers', 'note', 'ts', 'said', 'by'],
   days: ['date', 'gemara', 'rashi', 'tosfos', 'chazora', 'questions'],
   absent: ['id', 'date', 'name'],
   periods: ['label', 'start', 'end'],
@@ -328,13 +347,34 @@ function writeAll_(ss, t, rows) {
   sh.getRange(1, 1, out.length, COLS[t].length).setValues(out);
   sh.setFrozenRows(1);
 }
-function load_() {
-  var ss = ss_(), d = {};
-  Object.keys(COLS).forEach(function (t) {
-    d[t] = ss.getSheetByName(t).getDataRange().getDisplayValues().slice(1).filter(function (r) { return r[0]; }).map(function (r) { return fromRow_(t, r); });
-  });
-  var s = {}; d.settings.forEach(function (r) { s[r.key] = r.value; }); d.settings = s;
+// The data is kept in Google's fast memory for 10 minutes, so most requests don't have to read the spreadsheet.
+// Only whoever holds the lock may store it, so an older copy can never replace a newer one.
+function memGet_() {
+  try {
+    var cache = CacheService.getScriptCache(), n = Number(cache.get('dbn') || 0); if (!n) return null;
+    var keys = []; for (var i = 0; i < n; i++) keys.push('db' + i);
+    var all = cache.getAll(keys), str = '';
+    for (var k = 0; k < n; k++) { if (all['db' + k] === undefined || all['db' + k] === null) return null; str += all['db' + k]; }
+    return JSON.parse(str);
+  } catch (e) { return null; }
+}
+function memPut_(d) {
+  var cache = CacheService.getScriptCache();
+  try {
+    var str = JSON.stringify({ bochurim: d.bochurim, checkins: d.checkins, days: d.days, absent: d.absent, periods: d.periods, settings: d.settings }), o = {}, n = 0;
+    for (var i = 0; i < str.length; i += 30000) o['db' + n++] = str.slice(i, i + 30000);
+    cache.remove('dbn'); cache.putAll(o, 600); cache.put('dbn', String(n), 600);
+  } catch (e) { cache.remove('dbn'); }
+}
+function memDrop_() { CacheService.getScriptCache().remove('dbn'); }
+function load_(held) {
+  var d = memGet_(), ss = null, lock = null;
+  if (!d) {
+    if (!held) { lock = LockService.getScriptLock(); if (!lock.tryLock(50)) lock = null; }
+    try { d = read_(); if (held || lock) memPut_(d); } finally { if (lock) lock.releaseLock(); }
+  }
   return makeDb(d, function (t, op, id, row) {
+    ss = ss || ss_();
     var sh = ss.getSheetByName(t), n = COLS[t].length;
     if (op === 'add') {
       var at = sh.getLastRow() + 1;
@@ -351,9 +391,17 @@ function load_() {
 
 // The page itself lives on GitHub and talks to this address. Nothing comes back without a valid sign-in.
 function doGet() { return ContentService.createTextOutput('Chavrusa app is running.'); }
+function read_() {
+  var ss = ss_(), d = {};
+  Object.keys(COLS).forEach(function (t) {
+    d[t] = ss.getSheetByName(t).getDataRange().getDisplayValues().slice(1).filter(function (r) { return r[0]; }).map(function (r) { return fromRow_(t, r); });
+  });
+  var s = {}; d.settings.forEach(function (r) { s[r.key] = r.value; }); d.settings = s;
+  return d;
+}
 function doPost(e) {
   var r, out;
-  try { r = JSON.parse(e.postData.contents); out = api(String(r.a), r.t, r.p); } catch (x) { out = { error: 'Something went wrong. Try again.' }; }
+  try { r = JSON.parse(e.postData.contents); out = api(String(r.a), r.t, r.p, r.d); } catch (x) { out = { error: 'Something went wrong. Try again.' }; }
   return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
 }
 
@@ -365,7 +413,7 @@ function grades_(db, now) {
       if (all.length > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), all.length - sh.getMaxRows());
       sh.clearContents(); sh.getRange(1, 1, all.length, head.length).setValues(all); sh.setFrozenRows(1);
     };
-    ss.getSheetByName('checkins').getRange('L1').setValue('said');
+    ss.getSheetByName('checkins').getRange('L1:M1').setValues([['said', 'by']]);
     put('Grades', GRADE_COLS, rows);
     put('Date_Ranges', ['Label', 'Start Date', 'End Date'], db.periods.map(function (p) { return [p.label, p.start, p.end]; }));
     if (!ss.getSheetByName('Summary')) summary_(ss, db, now);
@@ -386,26 +434,35 @@ function summary_(ss, db, now) {      // same cells as the old Summary tab: pick
   sh.getRange('I6').setFormula('=IFERROR(FILTER(Grades!$I$2:$Q, ' + pick + '), "")');
   sh.getRange('A1:Q5').setFontWeight('bold'); sh.setFrozenRows(5);
 }
-function fresh_(db, now) { if (PropertiesService.getScriptProperties().getProperty('GRADED') !== now.date) grades_(db, now); }   // first visit each day settles yesterday's missed logs
+// The grade tabs are rebuilt a few seconds after a change, by a separate request, so nobody waits for them
+function stale_(now) { return PropertiesService.getScriptProperties().getProperty('GRADED') !== now.date; }
+function touch_() { PropertiesService.getScriptProperties().setProperty('GRADED', ''); }
 // Run this by hand any time to rebuild the Grades, Summary and Date_Ranges tabs
-function aRefreshGrades() { grades_(load_(), now_()); }
+function aRefreshGrades() { memDrop_(); grades_(load_(), now_()); }
 function start_(cache, who, state) {
   var tk = Utilities.getUuid() + Utilities.getUuid();
   cache.put('t' + tk, JSON.stringify(who), 21600);
   return { token: tk, state: state };
 }
-function api(action, token, p) {
+function api(action, token, p, raw) {
   var cache = CacheService.getScriptCache(), sys = sys_();
   p = p || {};
   if (action === 'login') {
-    var k = 'bad' + Utilities.base64Encode(nameKey(p.name)).slice(0, 80), bad = Number(cache.get(k) || 0);
-    var staff = nameKey(p.name) === 'staff';
-    if (bad >= (staff ? 15 : 6)) return { error: 'Too many tries. Wait ' + (staff ? 30 : 10) + ' minutes and try again.' };
-    var who = login(load_(), p.name, p.pw, sys);
-    if (!who) { cache.put(k, String(bad + 1), staff ? 1800 : 600); return { error: 'That name and passcode don\'t match.' }; }
+    // Each try is counted before the passcode is checked, one at a time, so sending many at once doesn't help
+    var k = 'bad' + Utilities.base64Encode(nameKey(p.name)).slice(0, 80), staff = nameKey(p.name) === 'staff', gate = LockService.getScriptLock();
+    try { gate.waitLock(20000); } catch (e) { return { error: 'It\'s busy right now. Try again in a moment.' }; }
+    var bad = Number(cache.get(k) || 0), stop = bad >= (staff ? 15 : 6);
+    if (!stop) cache.put(k, String(bad + 1), staff ? 1800 : 600);
+    gate.releaseLock();
+    if (stop) return { error: 'Too many tries. Wait ' + (staff ? 30 : 10) + ' minutes and try again.' };
+    var d1 = load_(), who = login(d1, p.name, p.pw, sys);
+    if (!who) return { error: 'That name and passcode don\'t match.' };
     cache.remove(k);
-    var d1 = load_(), n1 = now_(); fresh_(d1, n1);
-    return start_(cache, who, handle(d1, who, 'state', {}, n1, sys));
+    var n1 = now_();
+    who.s = stamp(d1, who);
+    var st = start_(cache, who, raw && who.role === 'staff' ? { db: pack(d1), now: n1 } : handle(d1, who, 'state', {}, n1, sys));
+    st.dirty = stale_(n1);
+    return st;
   }
   if (action === 'names') {      // the sign-in list: names only, nothing else
     var list = cache.get('names');
@@ -415,8 +472,9 @@ function api(action, token, p) {
   if (action === 'choose') {
     var lk = LockService.getScriptLock(); lk.waitLock(25000);
     try {
-      var db = load_(), me = choose(db, p.name, p.pw, sys);
-      SpreadsheetApp.flush(); cache.remove('names');
+      var db = load_(true), me = choose(db, p.name, p.pw, sys);
+      SpreadsheetApp.flush(); memPut_(db); cache.remove('names');
+      me.s = stamp(db, me);
       return start_(cache, me, handle(db, me, 'state', {}, now_(), sys));
     } catch (e) { return { error: e.message }; }
     finally { lk.releaseLock(); }
@@ -424,15 +482,27 @@ function api(action, token, p) {
   if (action === 'logout') { cache.remove('t' + token); return {}; }
   var w = token && cache.get('t' + token);
   if (!w) return { error: 'Please sign in again.', signedOut: true };
+  if (action === 'sync') {
+    var sl = LockService.getScriptLock(), n3 = now_();
+    if (!stale_(n3) || !sl.tryLock(3000)) return {};
+    try { if (stale_(n3)) grades_(load_(true), n3); SpreadsheetApp.flush(); } finally { sl.releaseLock(); }
+    return {};
+  }
   var reads = action === 'state' || action === 'bochur', lock = LockService.getScriptLock();
   if (!reads) lock.waitLock(25000);
   try {
-    var d2 = load_(), n2 = now_(), res = handle(d2, JSON.parse(w), action, p, n2, sys);
-    if (reads) fresh_(d2, n2); else if (!/assword|parts/.test(action)) grades_(d2, n2);
-    SpreadsheetApp.flush();
+    var d2 = load_(!reads), n2 = now_(), me2 = JSON.parse(w);
+    if (!me2.s || me2.s !== stamp(d2, me2)) { cache.remove('t' + token); return { error: 'Please sign in again.', signedOut: true }; }
+    if (!reads) memDrop_();      // if saving is cut off halfway, the next request reads the spreadsheet itself
+    var res = handle(d2, me2, action, p, n2, sys);
+    if (action === 'staffPassword') { me2.s = stamp(d2, me2); cache.put('t' + token, JSON.stringify(me2), 21600); }      // keeps this screen signed in, signs out any other
+    if (!reads) {
+      if (!/assword|parts/.test(action)) touch_();
+      SpreadsheetApp.flush(); memPut_(d2);
+    }
     if (/^(addBochur|remove|password|clearPassword)$/.test(action)) cache.remove('names');
-    return { state: res };
-  } catch (e) { return { error: e.message }; }
+    return { state: raw && me2.role === 'staff' && !/^(bochur|checkinFor)$/.test(action) ? { db: pack(d2), now: n2 } : res, dirty: stale_(n2) };
+  } catch (e) { if (!reads) memDrop_(); return { error: e.message }; }
   finally { if (!reads) lock.releaseLock(); }
 }
 
