@@ -115,7 +115,7 @@ function bochurView(db, name, now) {
       today.moved = { from: was.final, to: cur.final, part: best && best.k };
     }
   }
-  return { role: 'bochur', name: name, parts: PARTS.filter(function (p) { return b[p]; }), today: today, periods: ps, skip: b.skip || '', strip: dayStrip(db, name, ps[ps.length - 1], now), strips: ps.map(function (p) { return dayStrip(db, name, p, now); }), streak: streak(db, name, now.date),
+  return { role: 'bochur', name: name, parts: PARTS.filter(function (p) { return b[p]; }), today: today, periods: ps, skip: b.skip || '', reading: readingView(db, name, now), strip: dayStrip(db, name, ps[ps.length - 1], now), strips: ps.map(function (p) { return dayStrip(db, name, p, now); }), streak: streak(db, name, now.date),
     entries: db.checkins.filter(function (c) { return c.name === name; }).sort(function (a, c) { return a.date < c.date ? -1 : a.date > c.date ? 1 : 0; })
       .map(function (c) { return { id: c.id, date: c.date, out: c.out, inn: c.inn, has: c.has, right: c.right, total: c.total, note: c.note, edited: !!c.said }; }) };
 }
@@ -130,7 +130,7 @@ function staffView(db, now) {
         away: db.absent.some(function (a) { return a.name === b.name && a.date === now.date; }),
         stats: ps.map(function (p) { return stats(db, b.name, p, now.date); }) };
     }),
-    days: db.days };
+    days: db.days, tests: db.tests || [], readings: (db.readings || []).map(function (r) { var o = JSON.parse(JSON.stringify(r)); o.score = testScore(r); return o; }) };
 }
 
 function num(x, max) {
@@ -157,6 +157,94 @@ function checkIn(db, b, p, now, by) {
   var g = gradeEntry(day, b, e.answers); e.right = g.right; e.total = g.total;
   db.add('checkins', e);
 }
+// ---- Weekly reading test: 2 of the paragraphs (28 each), 6 of the words (4 each), and 20 for his marked Gemara
+var RT = { p: 2, pv: 28, w: 6, wv: 4, gv: 20 };
+var PLACE = ['Gemara', 'Rashi', 'Tosfos'];
+function items(a) {
+  return (a || []).map(function (x) { return { s: PLACE.indexOf(x.s) >= 0 ? x.s : 'Gemara', t: String(x.t || '').replace(/\s+/g, ' ').trim().slice(0, 1500) }; }).filter(function (x) { return x.t; });
+}
+function picked(o, n, max) {      // his answers, only for questions that exist, blanks left out
+  var r = {}; for (var i = 0; i < n; i++) { var v = String(o && o[i] || '').trim().slice(0, max); if (v) r[i] = v; } return r;
+}
+function count(o) { return Object.keys(o || {}).length; }
+function testOpen(t, r, now) {      // open from its time until the end of that day, or on a day staff opened it for him
+  if (r && r.again === now.date) return true;
+  return t.date === now.date && now.ts >= t.date + ' ' + t.time + ':00';
+}
+function testScore(r) {
+  if (!r) return null;
+  var a = r.answers || {}, m = r.marks || {}, sum = function (k) { var n = 0; Object.keys(a[k] || {}).forEach(function (i) { n += Number(m[k] && m[k][i]) || 0; }); return n; };
+  var left = !r.done || m.g === null || m.g === undefined || ['p', 'w'].some(function (k) { return Object.keys(a[k] || {}).some(function (i) { return !m[k] || m[k][i] === undefined || m[k][i] === null; }); });
+  return { p: sum('p'), w: sum('w'), g: Number(m.g) || 0, total: sum('p') + sum('w') + (Number(m.g) || 0), full: !left };
+}
+function row(db, t, name) { return find(db.readings, 'id', t.id + '|' + name); }
+function newRow(t, name) { return { id: t.id + '|' + name, date: t.date, name: name, done: '', again: '', answers: null, marks: null, ts: '' }; }
+// What a bochur sees: nothing about the questions until it opens, and no marks until staff shows them
+function readingView(db, name, now) {
+  var out = { test: null, past: [] };
+  (db.tests || []).slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; }).forEach(function (t) {
+    var r = row(db, t, name), done = !!(r && r.done), open = !done && testOpen(t, r, now), z = testScore(r);
+    if (t.shown && done && z.full) out.past.push({ label: t.label, date: t.date, p: z.p, w: z.w, g: z.g, total: z.total });
+    if (open) out.test = { id: t.id, label: t.label, state: 'open', late: t.date !== now.date, paras: t.paras, words: t.words, need: RT, prev: r && r.answers || null };
+    else if (done && !(t.shown && z.full) && (t.date === now.date || r.again === now.date) && !(out.test && out.test.state === 'open')) out.test = { id: t.id, label: t.label, state: 'done' };
+    else if (!done && t.date === now.date && !out.test) out.test = { id: t.id, label: t.label, state: 'soon', time: t.time };
+  });
+  return out;
+}
+function takeTest(db, b, p, now) {
+  var t = find(db.tests, 'id', p.id), r = t && row(db, t, b.name);
+  if (!t) throw new Error('This test isn\'t there anymore.');
+  if (r && r.done) throw new Error('You already handed in this test.');
+  if (!testOpen(t, r, now)) throw new Error('This test isn\'t open now. Speak to Rabbi Klein.');
+  var a = { p: picked(p.p, t.paras.length, 3000), w: picked(p.w, t.words.length, 200) };
+  if (count(a.p) > RT.p) throw new Error('Translate only ' + RT.p + ' paragraphs. Clear the extra one.');
+  if (count(a.w) > RT.w) throw new Error('Translate only ' + RT.w + ' words. Clear the extra ones.');
+  if (!count(a.p) && !count(a.w)) throw new Error('Nothing is filled in yet.');
+  r = r || newRow(t, b.name);
+  if (r.marks) ['p', 'w'].forEach(function (k) { Object.keys(r.marks[k] || {}).forEach(function (i) { if (!r.answers || !r.answers[k] || r.answers[k][i] !== a[k][i]) delete r.marks[k][i]; }); });      // what he changed has to be marked again
+  r.answers = a; r.done = 'yes'; r.ts = now.ts;
+  db.save('readings', r);
+}
+function staffTests(db, action, p, now, t) {      // returns true when it was one of these
+  var x = p && p.id ? find(db.tests, 'id', p.id) : null;
+  if (action === 'saveTest') {
+    var P = items(p.paras), W = items(p.words);
+    if (!/^\d{4}-\d\d-\d\d$/.test(p.date) || !/^\d\d:\d\d$/.test(p.time)) throw new Error('Pick a day and a time.');
+    if (!String(p.label || '').trim()) throw new Error('Give the test a name, like the week.');
+    if (P.length < RT.p) throw new Error('Put in at least ' + RT.p + ' paragraphs.');
+    if (W.length < RT.w) throw new Error('Put in at least ' + RT.w + ' words.');
+    if (db.tests.some(function (o) { return o.date === p.date && o !== x; })) throw new Error('There is already a test on that day.');
+    if (x && db.readings.some(function (r) { return r.done && r.id.indexOf(x.id + '|') === 0; }) && (P.length !== x.paras.length || W.length !== x.words.length)) throw new Error('Someone already took this test, so you can fix the wording but not add or remove questions.');
+    db.save('tests', { id: x ? x.id : 'r' + p.date + '-' + now.ts.replace(/\D/g, '').slice(8), date: p.date, time: p.time, label: String(p.label).trim().slice(0, 80), paras: P, words: W, shown: x ? x.shown : '' });
+  } else if (action === 'delTest') {
+    if (!x) return true;
+    if (db.readings.some(function (r) { return r.done && r.id.indexOf(x.id + '|') === 0; })) throw new Error('Someone already took this test, so it can\'t be deleted.');
+    db.del('tests', x.id);
+  } else if (action === 'showTest') { if (!x) throw new Error('Pick a test.'); x.shown = p.on ? 'yes' : ''; db.save('tests', x);
+  } else if (action === 'markTest') {
+    if (!x || !t) throw new Error('Pick a bochur.');
+    var r = row(db, x, t.name) || newRow(x, t.name), a = r.answers || {}, m = { p: {}, w: {}, g: null };
+    var put = function (k, max) { Object.keys(a[k] || {}).forEach(function (i) { var v = p[k] ? num(p[k][i], max) : null; if (v !== null) m[k][i] = v; }); };
+    put('p', RT.pv); put('w', RT.wv); m.g = num(p.g, RT.gv);
+    r.marks = m; db.save('readings', r);
+  } else if (action === 'openTest') {      // for a bochur who missed it, or to let him go back in
+    if (!x || !t) throw new Error('Pick a bochur.');
+    if (x.date > now.date) throw new Error('This test hasn\'t happened yet.');
+    var q = row(db, x, t.name) || newRow(x, t.name); q.again = p.on ? now.date : ''; if (p.on) q.done = ''; db.save('readings', q);
+  } else return false;
+  return true;
+}
+var READ_COLS = ['Week', 'Date', 'Name', 'Paragraphs (56)', 'Words (24)', 'Marked Gemara (20)', 'Total (100)', 'Status'];
+function readRows(db) {
+  var rows = [];
+  (db.tests || []).slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; }).forEach(function (t) {
+    db.bochurim.filter(function (b) { return b.active; }).sort(function (a, b) { return a.name < b.name ? -1 : 1; }).forEach(function (b) {
+      var r = row(db, t, b.name), z = testScore(r), ok = z && z.full;
+      rows.push([t.label, t.date, b.name, ok ? z.p : '', ok ? z.w : '', ok ? z.g : '', ok ? z.total : '', ok ? 'Graded' : r && r.done ? 'Not graded yet' : db.absent.some(function (a) { return a.name === b.name && a.date === t.date; }) ? 'Away' : 'Not taken']);
+    });
+  });
+  return rows;
+}
 // Changes whenever a passcode does, so anyone signed in with the old one is signed out
 function stamp(db, who) {
   if (who.role === 'staff') return db.settings.staffSalt || '';
@@ -169,6 +257,7 @@ function handle(db, who, action, p, now, sys) {
     var b = find(db.bochurim, 'name', who.name);
     if (!b || !b.active) throw new Error('This name is no longer active. Speak to Rabbi Klein.');
     if (action === 'submit') { checkIn(db, b, p, now, '');
+    } else if (action === 'takeTest') { takeTest(db, b, p, now);
     } else if (action !== 'state') throw new Error('Not allowed.');
     return bochurView(db, b.name, now);
   }
@@ -179,6 +268,7 @@ function handle(db, who, action, p, now, sys) {
     db.checkins.forEach(function (c) { if (c.name === p.name && c.said) bv.said[c.id] = c.said; });      // what he wrote himself, for staff only
     return bv;
   }
+  if (staffTests(db, action, p, now, t)) return staffView(db, now);
   if (action === 'checkinFor') {
     if (!t || !t.active) throw new Error('Choose a bochur.');
     if (db.absent.some(function (a) { return a.name === t.name && a.date === now.date; })) throw new Error('He is marked away today. Undo that first.');
@@ -251,10 +341,11 @@ function handle(db, who, action, p, now, sys) {
 // What the staff page needs to work everything out by itself. No passcodes: hash only says whether he has one.
 function pack(db) {
   return { bochurim: db.bochurim.map(function (b) { return { name: b.name, gemara: b.gemara, rashi: b.rashi, tosfos: b.tosfos, active: b.active, skip: b.skip || '', salt: '', hash: b.hash ? '1' : '' }; }),
-    checkins: db.checkins, days: db.days, absent: db.absent, periods: db.periods, settings: {} };
+    checkins: db.checkins, days: db.days, absent: db.absent, periods: db.periods, tests: db.tests || [], readings: db.readings || [], settings: {} };
 }
 function makeDb(data, onChange) {
-  var key = { bochurim: 'name', checkins: 'id', days: 'date', absent: 'id', periods: 'label' }, db = data;
+  var key = { bochurim: 'name', checkins: 'id', days: 'date', absent: 'id', periods: 'label', tests: 'id', readings: 'id' }, db = data;
+  db.tests = db.tests || []; db.readings = db.readings || [];
   db.add = function (t, r) { db[t].push(r); onChange && onChange(t, 'add', r[key[t]], r); };
   db.save = function (t, r) {
     for (var i = 0; i < db[t].length; i++) if (db[t][i][key[t]] === r[key[t]]) { db[t][i] = r; onChange && onChange(t, 'set', r[key[t]], r); return; }
@@ -307,9 +398,11 @@ var COLS = {
   days: ['date', 'gemara', 'rashi', 'tosfos', 'chazora', 'questions'],
   absent: ['id', 'date', 'name'],
   periods: ['label', 'start', 'end'],
+  tests: ['id', 'date', 'time', 'label', 'paras', 'words', 'shown'],
+  readings: ['id', 'date', 'name', 'done', 'again', 'answers', 'marks', 'ts'],
   settings: ['key', 'value']
 };
-var JSONS = { said: 1, answers: 1, questions: 1 }, BOOLS = { gemara: 1, rashi: 1, tosfos: 1, active: 1, chazora: 1 }, NUMS = { out: 1, inn: 1, has: 1, right: 1, total: 1 };
+var JSONS = { said: 1, answers: 1, questions: 1, paras: 1, words: 1, marks: 1 }, BOOLS = { gemara: 1, rashi: 1, tosfos: 1, active: 1, chazora: 1 }, NUMS = { out: 1, inn: 1, has: 1, right: 1, total: 1 };
 
 function sys_() {
   return {
@@ -358,10 +451,10 @@ function writeAll_(ss, t, rows) {
 // Only whoever holds the lock may store it, so an older copy can never replace a newer one.
 function memGet_() {
   try {
-    var cache = CacheService.getScriptCache(), n = Number(cache.get('d2n') || 0); if (!n) return null;
-    var keys = []; for (var i = 0; i < n; i++) keys.push('d2_' + i);
+    var cache = CacheService.getScriptCache(), n = Number(cache.get('d3n') || 0); if (!n) return null;
+    var keys = []; for (var i = 0; i < n; i++) keys.push('d3_' + i);
     var all = cache.getAll(keys), str = '';
-    for (var k = 0; k < n; k++) { if (all['d2_' + k] === undefined || all['d2_' + k] === null) return null; str += all['d2_' + k]; }
+    for (var k = 0; k < n; k++) { if (all['d3_' + k] === undefined || all['d3_' + k] === null) return null; str += all['d3_' + k]; }
     var d = JSON.parse(str);
     return Date.now() - d.at < 60000 ? d : null;
   } catch (e) { return null; }
@@ -369,12 +462,12 @@ function memGet_() {
 function memPut_(d) {
   var cache = CacheService.getScriptCache();
   try {
-    var str = JSON.stringify({ bochurim: d.bochurim, checkins: d.checkins, days: d.days, absent: d.absent, periods: d.periods, settings: d.settings, at: d.at || Date.now() }), o = {}, n = 0;
-    for (var i = 0; i < str.length; i += 30000) o['d2_' + n++] = str.slice(i, i + 30000);
-    cache.remove('d2n'); cache.putAll(o, 600); cache.put('d2n', String(n), 600);
-  } catch (e) { cache.remove('d2n'); }
+    var str = JSON.stringify({ bochurim: d.bochurim, checkins: d.checkins, days: d.days, absent: d.absent, periods: d.periods, tests: d.tests, readings: d.readings, settings: d.settings, at: d.at || Date.now() }), o = {}, n = 0;
+    for (var i = 0; i < str.length; i += 30000) o['d3_' + n++] = str.slice(i, i + 30000);
+    cache.remove('d3n'); cache.putAll(o, 600); cache.put('d3n', String(n), 600);
+  } catch (e) { cache.remove('d3n'); }
 }
-function memDrop_() { CacheService.getScriptCache().remove('d2n'); }
+function memDrop_() { CacheService.getScriptCache().remove('d3n'); }
 function load_(held) {
   var d = memGet_(), ss = null, lock = null;
   if (!d) {
@@ -408,6 +501,7 @@ function sig_(d) {
 function read_() {
   var ss = ss_(), d = {};
   Object.keys(COLS).forEach(function (t) {
+    if (!ss.getSheetByName(t)) try { writeAll_(ss, t, []); } catch (e) { if (!ss.getSheetByName(t)) { d[t] = []; return; } }      // a tab added in a later version
     d[t] = ss.getSheetByName(t).getDataRange().getDisplayValues().slice(1).filter(function (r) { return r[0]; }).map(function (r) { return fromRow_(t, r); });
   });
   var s = {}; d.settings.forEach(function (r) { s[r.key] = r.value; }); d.settings = s;
@@ -434,6 +528,7 @@ function grades_(db, now) {
     };
     ss.getSheetByName('checkins').getRange('L1:M1').setValues([['said', 'by']]); ss.getSheetByName('bochurim').getRange('H1').setValue('skip');
     put('Grades', GRADE_COLS, rows);
+    if (db.tests.length) put('Reading Grades', READ_COLS, readRows(db));
     put('Date_Ranges', ['Label', 'Start Date', 'End Date'], db.periods.map(function (p) { return [p.label, p.start, p.end]; }));
     if (!ss.getSheetByName('Summary')) summary_(ss, db, now);
     PropertiesService.getScriptProperties().setProperties({ GRADED: now.date, SIG: sig_(db) });
@@ -548,7 +643,7 @@ function setup() {
   var d = { checkins: checkins, periods: periods, days: [], absent: [],
     bochurim: names.map(function (x) { return { name: x, gemara: true, rashi: true, tosfos: true, active: true, salt: '', hash: '' }; }),
     settings: [{ key: 'staffSalt', value: salt }, { key: 'staffHash', value: sys.hash(salt, pw) }, { key: 'staffTemp', value: pw }] };
-  Object.keys(COLS).forEach(function (t) { writeAll_(ss, t, d[t]); });
+  Object.keys(COLS).forEach(function (t) { writeAll_(ss, t, d[t] || []); });
   props.setProperty('SHEET', ss.getId());
   console.log('Done: ' + names.length + ' names, ' + checkins.length + ' check-ins. The first staff password is in the settings tab of Chavrusa App Data.');
 }
