@@ -169,6 +169,8 @@ function stats(db, name, p, today) {
 }
 
 // Each class day in these weeks, with what he put in for each part
+// Sundays have no check-in, only the reading test
+function sunday(d) { return new Date(d + 'T12:00:00Z').getUTCDay() === 0; }
 function dayStrip(db, name, p, now) {
   if (!p) return [];
   return classDays(db, p.start, p.end).map(function (d) {
@@ -204,7 +206,7 @@ function gradeEntry(day, b, answers) {
 function bochurView(db, name, now) {
   var b = find(db.bochurim, 'name', name), day = find(db.days, 'date', now.date);
   var entry = db.checkins.filter(function (c) { return c.name === name && c.date === now.date; }).pop() || null;
-  var today = { date: now.date, open: !!day, entry: entry, away: db.absent.some(function (a) { return a.name === name && a.date === now.date; }) };
+  var today = { date: now.date, open: !!day && !sunday(now.date), sunday: sunday(now.date), entry: entry, away: db.absent.some(function (a) { return a.name === name && a.date === now.date; }) };
   if (day) {
     today.chazora = !!day.chazora && !skips(b, 'chazora');
     // The right answers never leave the server. After he submits he gets only his score, since others may not have taken it yet.
@@ -249,6 +251,7 @@ function setPw(db, b, pw, sys) { b.salt = sys.random(); b.hash = sys.hash(b.salt
 
 function checkIn(db, b, p, now, by) {
   var day = find(db.days, 'date', now.date);
+  if (sunday(now.date)) throw new Error('There is no check-in on Sundays.');
   if (!day) throw new Error("Today's check-in isn't open yet.");
   if (db.checkins.some(function (c) { return c.name === b.name && c.date === now.date; })) throw new Error(by ? 'He already checked in today.' : 'You already checked in today.');
   if (!p.confirm) throw new Error('Please confirm that this is honest.');
@@ -383,6 +386,7 @@ function handle(db, who, action, p, now, sys) {
   }
   if (action === 'saveDay') {
     if (!/^\d{4}-\d\d-\d\d$/.test(p.date)) throw new Error('Pick a date.');
+    if (sunday(p.date)) throw new Error('There is no check-in on Sundays. Pick another day.');
     var qs = (p.questions || []).filter(function (q) { return String(q.q).trim(); }).map(function (q) {
       var keep = []; var correct = -1;
       q.options.forEach(function (o, i) { if (String(o).trim()) { if (i === Number(q.correct)) correct = keep.length; keep.push(String(o).trim()); } });
@@ -518,8 +522,10 @@ var syncT;function later(){clearTimeout(syncT);var t=token;syncT=setTimeout(func
 // Staff can open a bochur's own screen: to look at it, or to check in for him
 var AS=null;
 function openAs(m){var v=JSON.parse(JSON.stringify(V));delete v.said;AS={mode:m,staff:S,name:detail};S=v;F={};OPEN={};draw();goTop()}
-function closeAs(){var n=AS.name;S=AS.staff;AS=null;F={};OPEN={};draw();call('state').then(function(r){if(S&&S.role==='staff'){S=r.state;openB(n)}}).catch(function(){})}
-function asBar(){return AS?'<div class="asbar"><span>'+(AS.mode==='see'?'This is <b>'+h(flip(AS.name))+'\'s</b> screen. You\'re only looking, so nothing here is sent.':'You\'re checking in for <b>'+h(flip(AS.name))+'</b>.')+'</span><button onclick="closeAs()">Close</button></div>':''}
+function peek(){var Q=[];draft.questions.forEach(function(z){var o=z.options.filter(function(x){return x.trim()});if(z.q.trim()&&o.length>1)Q.push({i:Q.length,q:z.q,options:o})});
+  AS={mode:'peek',staff:S,y:scrollY};S={role:'bochur',name:'x, Bochur',today:{date:draft.date,open:true,entry:null,away:false,chazora:draft.chazora,questions:Q},reading:{test:null,past:[]},periods:[]};F={};draw();goTop()}
+function closeAs(){if(AS.mode==='peek'){var y=AS.y;S=AS.staff;AS=null;F={};draw();scrollTo(0,y);return}var n=AS.name;S=AS.staff;AS=null;F={};OPEN={};draw();call('state').then(function(r){if(S&&S.role==='staff'){S=r.state;openB(n)}}).catch(function(){})}
+function asBar(){return AS?'<div class="asbar"><span>'+(AS.mode==='peek'?'This is what a bochur sees. Try it out. Nothing is saved.':AS.mode==='see'?'This is <b>'+h(flip(AS.name))+'\'s</b> screen. You\'re only looking, so nothing here is sent.':'You\'re checking in for <b>'+h(flip(AS.name))+'</b>.')+'</span><button onclick="closeAs()">Close</button></div>':''}
 function call(a,p,own){if(AS&&!own){if(a==='submit'&&AS.mode==='fill'){a='checkinFor';p=Object.assign({},p,{name:AS.name,confirm:true})}else if(a!=='state'&&a!=='logout')return Promise.reject(new Error('You\'re only looking at his screen.'))}
   return new Promise(function(ok,no){
   var done=function(r){if(r.error){if(r.signedOut){out(r.error);return}no(new Error(r.error))}else{if(r.dirty)later();if(r.state&&r.state.db&&!own){if(pend)r={state:S&&S.role==='staff'?S:view()};else{RAW=r.state.db;NOW=r.state.now;r=Object.assign({},r,{state:view()})}}ok(r)}};
@@ -570,7 +576,7 @@ function signin(e){e.preventDefault();var g=function(i){return document.getEleme
 /* ---------- bochur ---------- */
 function bochur(s){if(T)return testPage(s);var t=s.today,fill=t.open&&!t.entry&&!t.away;
   return band('Good morning,<br>'+h(first(s.name)),dt(t.date,1),'<button onclick="out()">'+(fill?'Back':'Done')+'</button>')+'<main class="wrap lift">'+testCard(s)+
-  (fill?checkin(t):(t.entry?'':'<div class="card"><h2>'+(t.away?'You are marked away today':'Today\'s check-in isn\'t open yet')+'</h2><p class="mut" style="margin:0">'+(t.away?'Nothing to fill in.':'It opens once Rabbi Klein sets the day.')+'</p></div>')+dash(s,t.entry?result(t):'')+'<button class="go wide" onclick="out()">Done</button>')+'</main>'}
+  (fill?checkin(t):(t.entry||(sun(t.date)&&s.reading&&s.reading.test)?'':sun(t.date)?'<div class="card"><h2>No check-in on Sundays</h2></div>':'<div class="card"><h2>'+(t.away?'You are marked away today':'Today\'s check-in isn\'t open yet')+'</h2><p class="mut" style="margin:0">'+(t.away?'Nothing to fill in.':'It opens once Rabbi Klein sets the day.')+'</p></div>')+dash(s,t.entry?result(t):'')+'<button class="go wide" onclick="out()">Done</button>')+'</main>'}
 // Each bochur gets the questions and answers in his own order, the same one if he leaves and comes back.
 // Every answer still carries its original number, so grading doesn't change.
 function mix(a,key){var x=2166136261,b=a.map(function(v,i){return{v:v,i:i}});for(var c=0;c<key.length;c++)x=Math.imul(x^key.charCodeAt(c),16777619);
@@ -585,13 +591,13 @@ function prog(){var e=document.getElementById('prog');if(!e)return;var n=need(),
   document.getElementById('sub').classList.toggle('wait',!!l)}
 function send(b){var l=left(),e=document.getElementById('err');if(AS&&AS.mode==='see'){e.textContent='You\'re only looking at his screen.';return}
   if(l.length){l.forEach(function(x){document.getElementById(x.id).classList.add('miss')});e.textContent=(l.length===1?'1 question is':l.length+' questions are')+' still empty. '+(l.length===1?'It is':'They are')+' marked in red.';document.getElementById(l[0].id).scrollIntoView({block:'center',behavior:'smooth'});return}
-  e.textContent='';if(AS){act('submit',F,b,function(s){S=s;F={};draw();goTop()});return}vow()}
+  e.textContent='';if(AS&&AS.mode==='fill'){act('submit',F,b,function(s){S=s;F={};draw();goTop()});return}vow()}
 // His words, alone on the screen. The box can only be checked after a few seconds.
 var vt;
 function vow(){var d=document.getElementById('vow'),c=d.querySelector('input'),w=d.querySelector('.vw'),n=4;F.confirm=false;c.checked=false;c.disabled=true;d.querySelector('.err').textContent='';d.querySelector('.go').disabled=true;d.classList.remove('ready');
   d.showModal();clearInterval(vt);w.textContent='Take a moment to read this';
   vt=setInterval(function(){if(--n>0)return;clearInterval(vt);c.disabled=false;w.textContent='';d.classList.add('ready')},1000)}
-function vowSend(b){var e=document.querySelector('#vow .err');b.disabled=true;e.textContent='';call('submit',F).then(function(r){S=r.state;F={};draw();goTop()}).catch(function(x){b.disabled=false;e.textContent=x.message})}
+function vowSend(b){var e=document.querySelector('#vow .err');if(AS){document.getElementById('vow').close();document.getElementById('err').textContent='That\'s the whole check-in. This was only a look, so nothing was saved.';return}b.disabled=true;e.textContent='';call('submit',F).then(function(r){S=r.state;F={};draw();goTop()}).catch(function(x){b.disabled=false;e.textContent=x.message})}
 function scale(k,title,help,max,a,b){var o='';for(var i=0;i<=max;i++)o+='<button type="button" aria-pressed="'+(F[k]===i)+'" onclick="pick(\''+k+'\','+i+',this)">'+i+'</button>';
   return '<div class="card" id="q-'+k+'"><h2>'+title+'</h2><div class="say">'+help+'</div><div class="scale" role="group" aria-label="'+title+'" style="grid-template-columns:repeat('+(max>5?'var(--ten)':'6')+',1fr)">'+o+'</div><div class="ends"><span>0: '+a+'</span><span>'+max+': '+b+'</span></div></div>'}
 function pick(k,i,b){F[k]=i;[].forEach.call(b.parentNode.children,function(x){x.setAttribute('aria-pressed',x===b)});changed()}
@@ -742,17 +748,18 @@ var TABS=[['day','Set the day','<rect x="3.500" y="5" width="17" height="15.500"
 function tabBar(){return'<nav class="tabs" aria-label="Sections">'+TABS.map(function(x){return'<button aria-pressed="'+(!detail&&tab===x[0])+'" onclick="go(\''+x[0]+'\')"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+x[2]+'</svg>'+x[1]+'</button>'}).join('')+'</nav>'}
 function side(){
   return'<aside class="side"><div class="logo"><svg width="38" height="27" viewBox="0 0 92 64" aria-hidden="true"><circle cx="32" cy="32" r="29" fill="#1557c9"/><circle cx="60" cy="32" r="29" fill="#8fb8ff"/><path d="M46 6.600a29 29 0 0 1 0 50.800a29 29 0 0 1 0-50.800z" fill="#fff"/></svg><div><b>Chavrusa</b></div><button class="so" onclick="out()">Sign out</button></div><div class="rh"><b>Bochurim</b><span>Grade</span></div><div class="roster" id="roster">'+
-  S.bochurim.map(function(b){var k=b.entry?'in':b.away?'aw':'no',g=(b.stats[per]||{}).final;return'<button aria-current="'+(detail===b.name)+'" onclick="openB('+q(b.name)+')"><i class="'+k+'" title="'+(k==='in'?'Checked in':k==='aw'?'Away':'Not in yet')+'"></i><span>'+h(b.name)+'</span><b class="'+(g!=null&&g<60?'low':'')+'">'+(g==null?'–':g)+'</b></button>'}).join('')+'</div><div class="leg"><span><i class="in"></i>In</span><span><i class="no"></i>Not yet</span><span><i class="aw"></i>Away</span></div></aside>'}
+  S.bochurim.map(function(b){var k=b.entry?'in':b.away||sun(S.date)?'aw':'no',g=(b.stats[per]||{}).final;return'<button aria-current="'+(detail===b.name)+'" onclick="openB('+q(b.name)+')"><i class="'+k+'" title="'+(k==='in'?'Checked in':sun(S.date)?'No check-in today':k==='aw'?'Away':'Not in yet')+'"></i><span>'+h(b.name)+'</span><b class="'+(g!=null&&g<60?'low':'')+'">'+(g==null?'–':g)+'</b></button>'}).join('')+'</div><div class="leg"><span><i class="in"></i>In</span><span><i class="no"></i>Not yet</span><span><i class="aw"></i>Away</span></div></aside>'}
 function head(t,sub,btn){return'<header class="dhead"><div><h1>'+t+'</h1>'+(sub?'<div class="mut">'+sub+'</div>':'')+'</div><div class="row">'+(btn||'')+'</div></header>'}
 function todayTable(){var v=function(x,m){return x==null?'<td class="z">–</td>':'<td><b>'+x+'</b><small>/'+m+'</small></td>'};
   return'<div class="card tb"><table><tr><th>Name</th><th>Hasmoda</th><th>Outside</th><th>Inside</th><th>Hachona</th><th></th></tr>'+S.bochurim.map(function(b){var e=b.entry,n='<td><button onclick="openB('+q(b.name)+')">'+h(b.name)+'</button>'+(e&&e.note?'<div class="mut sm" dir="auto">'+h(e.note)+'</div>':'')+'</td>',a='<button class="plain" onclick="act(\'away\',{date:S.date,name:'+q(b.name)+'},this)">'+(b.away?'Not away':'Mark away')+'</button>';
     return e?'<tr>'+n+v(e.has,10)+v(e.out,5)+v(e.inn,5)+v(e.total?e.right:null,e.total)+'<td>'+(e.said?'<em>changed</em>':e.by?'<em>by you</em>':'')+'</td></tr>':'<tr class="wait">'+n+'<td colspan="4"><span class="st '+(b.away?'':'no')+'">'+(b.away?'Away':'Not in yet')+'</span></td><td>'+a+'</td></tr>'}).join('')+'</table></div>'}
 function desk(){setPer();var E='<p id="err" class="err" role="alert"></p>',m;
   if(detail){var b=S.bochurim.filter(function(x){return x.name===detail})[0],i=S.bochurim.indexOf(b),n=S.bochurim.length,at=function(k){return q(S.bochurim[(i+k+n)%n].name)};
-    m=head(h(flip(b.name)),(b.entry?'Checked in today':b.away?'Away today':'Not in yet today')+' · '+V.entries.length+' check-ins this year','<button onclick="openB('+at(-1)+')">Previous</button><button onclick="openB('+at(1)+')">Next</button>')+'<div class="pd">'+dash(V)+respCard(b)+acctCard(b)+'</div>'}
-  else if(tab==='day'){if(!draft)loadDay(S.date);m=head('Set the day',dt(draft.date,1),saveBtn(''))+E+'<div class="dgrid flip"><div>'+dayCard()+'</div><div>'+qCard()+'</div></div>'}
+    m=head(h(flip(b.name)),(b.entry?'Checked in today':b.away?'Away today':sun(S.date)?'No check-in on Sundays':'Not in yet today')+' · '+V.entries.length+' check-ins this year','<button onclick="openB('+at(-1)+')">Previous</button><button onclick="openB('+at(1)+')">Next</button>')+'<div class="pd">'+dash(V)+respCard(b)+acctCard(b)+'</div>'}
+  else if(tab==='day'){if(!draft)loadDay(sun(S.date)?plus(S.date,1):S.date);m=head('Set the day',dt(draft.date,1),saveBtn(''))+E+'<div class="dgrid flip"><div>'+dayCard()+'</div><div>'+qCard()+'</div></div>'}
   else if(tab==='read')m=head('Reading test',G?'':'Set it, grade it, then show the grades',readTop())+E+tRead();
   else if(tab==='class')m=head('Class','Tap a name to open it, or a heading to sort','<select class="wsel" aria-label="Weeks" onchange="per=+this.value;draw()">'+S.periods.map(function(p,i){return'<option value="'+i+'"'+(i===per?' selected':'')+'>'+h(p.label)+'</option>'}).join('')+'</select>')+E+clsTop()+'<div class="dgrid cl"><div>'+everyone()+'</div><div>'+talkCard()+'</div></div>'+clsYear()+'<h2 class="sec">Settings</h2>'+clsSet();
+  else if(sun(S.date))m=head('Today',dt(S.date,1),'')+E+nextWeeks()+sunCard();
   else{var d=dayOf(S.date);m=head('Today',dt(S.date,1)+(d?'':'. Not open yet. Bochurim can check in once you save the day.'),d?'':'<button class="go" onclick="go(\'day\')">Set the day</button>')+E+nextWeeks()+'<div class="dgrid"><div>'+todayTable()+'</div><div>'+sumCard()+check()+howAns()+'</div></div>'}
   return(window.PREVIEW?PREVIEW.banner:'')+'<div class="desk">'+side()+'<main>'+m+'</main></div>'+tabBar()}
 function staff(){if(wide())return desk();if(detail)return person();
@@ -760,6 +767,7 @@ function staff(){if(wide())return desk();if(detail)return person();
   return band('Chavrusa',dt(S.date,1),SO,'')+tabBar()+'<main class="wrap lift">'+(tab==='today'?tToday():tab==='day'?tDay():tab==='read'?'<p id="err" class="err" role="alert"></p>'+readTop()+tRead():tClass())+'</main>'}
 var busy=false;setInterval(function(){if(busy||pend||!S||S.role!=='staff'||!(tab==='today'||tab==='read'&&!RD&&!G)||detail||document.hidden||document.querySelector('dialog[open]')||/INPUT|SELECT|TEXTAREA/.test((document.activeElement||{}).tagName||''))return;
   refresh()},30000);
+function sun(d){return new Date(d+'T12:00').getDay()===0}
 function dayOf(d){return S.days.filter(function(x){return x.date===d})[0]}
 function mean(a){return a.length?Math.round(a.reduce(function(x,y){return x+y},0)/a.length*10)/10:'–'}
 // When the last two weeks he set up are nearly over, ask about the next ones with everything filled in
@@ -774,7 +782,8 @@ function odd(){var i=0;S.periods.forEach(function(p,k){if(p.start<=S.date&&p.end
     if(c&&c.logged>=2&&c.grade>=80&&c.hach!=null&&c.hach<=50){w.push('These two weeks he gives himself '+c.grade+', and his Hachona is '+c.hach+'%');n+=c.grade-c.hach}
     return{b:b,w:w,n:n}}).filter(function(x){return x.w.length}).sort(function(x,y){return y.n-x.n}).slice(0,5)}
 function check(){var L=odd();return L.length?'<div class="card"><h2>Worth checking</h2><p class="mut" style="margin:0 0 6px">What he says and what he knows don\'t match. It isn\'t proof. Tap a name to see his days or change a grade.</p>'+L.map(function(x){return'<div class="who"><div><button class="plain" style="padding-bottom:0;min-height:36px" onclick="openB('+q(x.b.name)+')">'+h(flip(x.b.name))+'</button><div class="mut">'+x.w.join('.<br>')+'.</div></div></div>'}).join('')+'</div>':''}
-function tToday(){var B=S.bochurim,inn=B.filter(function(b){return b.entry}),no=B.filter(function(b){return!b.entry&&!b.away}),aw=B.filter(function(b){return b.away&&!b.entry}),d=dayOf(S.date);
+function sunCard(){var t=S.tests.filter(function(x){return x.date===S.date})[0];return'<div class="card"><h2>No check-in on Sundays</h2><p class="mut">'+(t?'Today is only the reading test. It opens at '+t12(t.time)+'.':'Today is only the reading test, and it isn\'t set yet.')+'</p><button class="go" onclick="go(\'read\')">'+(t?'Open the reading test':'Set the reading test')+'</button></div>'}
+function tToday(){if(sun(S.date))return nextWeeks()+sunCard();var B=S.bochurim,inn=B.filter(function(b){return b.entry}),no=B.filter(function(b){return!b.entry&&!b.away}),aw=B.filter(function(b){return b.away&&!b.entry}),d=dayOf(S.date);
   var ck=inn.filter(function(b){return b.entry.out!=null});
   return nextWeeks()+(d?'':'<div class="card"><h2>Today isn\'t open yet</h2><p class="mut">Bochurim can check in once you save the day.</p><button class="go" onclick="tab=\'day\';draw()">Set the day</button></div>')+
   '<div class="card"><h2>'+inn.length+' of '+(B.length-aw.length)+' checked in</h2><div class="meter"><i style="width:'+inn.length/Math.max(1,B.length-aw.length)*100+'%"></i></div><div class="tiles">'+tile('Outside',mean(ck.map(function(b){return b.entry.out}))+' / 5')+tile('Inside',mean(ck.map(function(b){return b.entry.inn}))+' / 5')+tile('Hasmoda',mean(inn.map(function(b){return b.entry.has}))+' / 10')+'</div></div>'+
@@ -806,13 +815,13 @@ function paste(b){var Q=parseQ(b.value),m=document.getElementById('pm');if(!Q.le
   draw();m=document.getElementById('pm');m.className='pm ok';m.textContent=(Q.length===1?'1 question':Q.length+' questions')+' added. Read '+(Q.length===1?'it':'them')+' over below, then save.'+(un?' Mark the right answer on '+un+'.':'')}
 function dayCard(){var D=draft;
   return '<div class="card"><label class="f"><span>Day</span><input type="date" value="'+D.date+'" onchange="if(this.value){loadDay(this.value);draw()}"></label>'+['gemara','rashi','tosfos'].map(function(k){return'<label class="f"><span>'+LAB[k]+'</span><input dir="auto" value="'+h(D[k])+'" oninput="draft.'+k+'=this.value" placeholder="From where to where"></label>'}).join('')+
-  '<p class="mut">Only you see this. The daily reading will come from here once it\'s added.</p><label class="opt"><input type="checkbox"'+(D.chazora?' checked':'')+' onchange="draft.chazora=this.checked"><span>Ask about Chazora today<br><span class="mut">Mondays start unchecked. Change it any day things are different.</span></span></label></div>'}
+  ''+(sun(D.date)?'<p class="err" style="margin:0 0 10px">There\'s no check-in on Sundays. Pick another day.</p>':'')+'<p class="mut">Only you see this. The daily reading will come from here once it\'s added.</p><label class="opt"><input type="checkbox"'+(D.chazora?' checked':'')+' onchange="draft.chazora=this.checked"><span>Ask about Chazora today<br><span class="mut">Mondays start unchecked. Change it any day things are different.</span></span></label></div>'}
 function qCard(){var D=draft;
   return '<div class="card"><h2>Hachona questions</h2><label class="f" style="margin:10px 0 0"><span>Paste from Claude</span><textarea id="pq" rows="3" dir="auto" placeholder="Paste here and the questions fill in by themselves" onpaste="var b=this;setTimeout(function(){paste(b)},0)" onchange="paste(this)"></textarea></label><p id="pm" class="pm" role="status"></p><p class="mut">Or type them in. The circle marks the right answer.</p><div class="qs">'+D.questions.map(function(Q,i){return'<div class="qed"><div class="row" style="justify-content:space-between"><b>Question '+(i+1)+'</b><button class="bad plain" onclick="draft.questions.splice('+i+',1);draw()">Remove</button></div><textarea rows="2" class="grow1" dir="auto" aria-label="Question '+(i+1)+'" style="margin-top:8px" placeholder="Question" oninput="draft.questions['+i+'].q=this.value">'+h(Q.q)+'</textarea>'+
     Q.options.map(function(o,k){return'<div class="o"><input type="radio" name="c'+i+'" aria-label="Answer '+(k+1)+' is right"'+(Q.correct===k?' checked':'')+' onchange="draft.questions['+i+'].correct='+k+'"><textarea rows="1" class="grow1" dir="auto" aria-label="Answer '+(k+1)+'" placeholder="Answer '+(k+1)+'" oninput="draft.questions['+i+'].options['+k+']=this.value.replace(/\\n/g,\' \')">'+h(o)+'</textarea></div>'}).join('')+'</div>'}).join('')+'</div>'+
   '<button style="margin-top:16px" onclick="draft.questions.push(newQ());draw()">Add a question</button></div>'}
-function tDay(){if(!draft)loadDay(S.date);return dayCard()+qCard()+'<p id="err" class="err" role="alert"></p>'+saveBtn('wide')}
-function saveBtn(c){var D=draft;return'<button class="go '+c+'" onclick="act(\'saveDay\',draft,this,function(s){S=s;draft=null;tab=\'today\';draw();goTop()})">'+(dayOf(D.date)?'Save changes':'Save and open this day')+'</button>'}
+function tDay(){if(!draft)loadDay(sun(S.date)?plus(S.date,1):S.date);return dayCard()+qCard()+'<p id="err" class="err" role="alert"></p>'+saveBtn('wide')}
+function saveBtn(c){var D=draft;return'<button class="'+c+'"'+(c?' style="margin-bottom:10px"':'')+' onclick="peek()">See it as a bochur</button>'+'<button class="go '+c+'" onclick="act(\'saveDay\',draft,this,function(s){S=s;draft=null;tab=\'today\';draw();goTop()})">'+(dayOf(D.date)?'Save changes':'Save and open this day')+'</button>'}
 function avgS(i,k){var a=S.bochurim.map(function(b){return b.stats[i][k]}).filter(function(x){return x!=null});return a.length?Math.round(a.reduce(function(x,y){return x+y},0)/a.length):null}
 function ptsOf(a,t){var f=a.map(Math.floor),l=t-f.reduce(function(x,y){return x+y},0);a.map(function(x,i){return[x-f[i],i]}).sort(function(x,y){return y[0]-x[0]}).forEach(function(x){if(l>0){f[x[1]]++;l--}});return['has','out','inn'].map(function(k,i){return{k:k,got:f[i],max:i?25:50}})}
 function clsP(i){if(i<0)return null;var r={label:S.periods[i].label};['final'].concat(MS.map(function(m){return m[0]})).forEach(function(k){r[k]=avgS(i,k)});var g=S.bochurim.map(function(b){return b.stats[i]}).filter(function(x){return x.final!=null});var av=function(f){return g.length?g.reduce(function(x,y){return x+f(y)},0)/g.length:null};r.grade=g.length?Math.round(av(function(x){return x.grade})):null;r.pts=g.length?ptsOf([0,1,2].map(function(k){return av(function(x){return x.share[k]})}),r.grade):[];return r}
@@ -847,7 +856,7 @@ function acctCard(b){return '<div class="card"><h2>His account</h2><p class="mut
 function setPart(k){var b=S.bochurim.filter(function(x){return x.name===detail})[0],p={name:b.name,gemara:b.gemara,rashi:b.rashi,tosfos:b.tosfos};p[k]=!p[k];act('parts',p)}
 draw();getNames();
 // An open app checks for a newer version, and loads it when nobody is in the middle of something
-var VER='52398614d5',newer=false;
+var VER='efb54f8806',newer=false;
 function look(){if(window.PREVIEW||VER.indexOf('_')===0)return;fetch('version.json?'+Date.now(),{cache:'no-store'}).then(function(r){return r.json()}).then(function(v){if(v.v!==VER){newer=true;upd()}}).catch(function(){})}
 function upd(){if(!newer)return;var n=document.getElementById('n');if(!S&&(!n||!n.value)&&location.search!=='?'+'u'+VER){location.replace(location.pathname+'?u'+VER);return}
   if(S&&S.role==='staff'&&!document.getElementById('upd')){var b=document.createElement('button');b.id='upd';b.textContent='Update ready. Tap to load it';b.onclick=function(){location.replace(location.pathname+'?u'+VER)};document.body.appendChild(b)}}

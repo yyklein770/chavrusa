@@ -63,6 +63,8 @@ function stats(db, name, p, today) {
 }
 
 // Each class day in these weeks, with what he put in for each part
+// Sundays have no check-in, only the reading test
+function sunday(d) { return new Date(d + 'T12:00:00Z').getUTCDay() === 0; }
 function dayStrip(db, name, p, now) {
   if (!p) return [];
   return classDays(db, p.start, p.end).map(function (d) {
@@ -98,7 +100,7 @@ function gradeEntry(day, b, answers) {
 function bochurView(db, name, now) {
   var b = find(db.bochurim, 'name', name), day = find(db.days, 'date', now.date);
   var entry = db.checkins.filter(function (c) { return c.name === name && c.date === now.date; }).pop() || null;
-  var today = { date: now.date, open: !!day, entry: entry, away: db.absent.some(function (a) { return a.name === name && a.date === now.date; }) };
+  var today = { date: now.date, open: !!day && !sunday(now.date), sunday: sunday(now.date), entry: entry, away: db.absent.some(function (a) { return a.name === name && a.date === now.date; }) };
   if (day) {
     today.chazora = !!day.chazora && !skips(b, 'chazora');
     // The right answers never leave the server. After he submits he gets only his score, since others may not have taken it yet.
@@ -143,6 +145,7 @@ function setPw(db, b, pw, sys) { b.salt = sys.random(); b.hash = sys.hash(b.salt
 
 function checkIn(db, b, p, now, by) {
   var day = find(db.days, 'date', now.date);
+  if (sunday(now.date)) throw new Error('There is no check-in on Sundays.');
   if (!day) throw new Error("Today's check-in isn't open yet.");
   if (db.checkins.some(function (c) { return c.name === b.name && c.date === now.date; })) throw new Error(by ? 'He already checked in today.' : 'You already checked in today.');
   if (!p.confirm) throw new Error('Please confirm that this is honest.');
@@ -277,6 +280,7 @@ function handle(db, who, action, p, now, sys) {
   }
   if (action === 'saveDay') {
     if (!/^\d{4}-\d\d-\d\d$/.test(p.date)) throw new Error('Pick a date.');
+    if (sunday(p.date)) throw new Error('There is no check-in on Sundays. Pick another day.');
     var qs = (p.questions || []).filter(function (q) { return String(q.q).trim(); }).map(function (q) {
       var keep = []; var correct = -1;
       q.options.forEach(function (o, i) { if (String(o).trim()) { if (i === Number(q.correct)) correct = keep.length; keep.push(String(o).trim()); } });
