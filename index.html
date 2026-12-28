@@ -810,9 +810,10 @@ function parseQ(t){var out=[],c=null;
     l=l.replace(/^(?:q(?:uestion)?\s*\d*\s*[.:)]|\d+\s*[.)])\s*/i,'');if(!l)return;
     if(!c||c.options.length){c={part:'all',q:l,options:[],correct:-1,marks:[]};out.push(c)}else c.q+=' '+l});
   return out.filter(function(q){return q.options.length>1}).map(function(q){var n=q.marks.filter(Boolean).length;if(n===1)q.correct=q.marks.indexOf(true);delete q.marks;return q})}
-function paste(b){var Q=parseQ(b.value),m=document.getElementById('pm');if(!Q.length){m.textContent=b.value.trim()?'No questions found in that. Copy the whole box from Claude and paste it here.':'';return}
-  var un=Q.filter(function(q){return q.correct<0}).length;draft.questions=draft.questions.filter(function(q){return q.q.trim()||q.options.some(function(o){return o.trim()})}).concat(Q);draft.questions.forEach(function(z){while(z.options.length<4)z.options.push('')});
-  draw();m=document.getElementById('pm');m.className='pm ok';m.textContent=(Q.length===1?'1 question':Q.length+' questions')+' added. Read '+(Q.length===1?'it':'them')+' over below, then save.'+(un?' Mark the right answer on '+un+'.':'')}
+function paste(b){if(!b.isConnected||!b.value.trim())return;var Q=parseQ(b.value),m=document.getElementById('pm');if(!Q.length){m.textContent=b.value.trim()?'No questions found in that. Copy the whole box from Claude and paste it here.':'';return}
+  var un=Q.filter(function(q){return q.correct<0}).length;old=draft.questions.filter(function(q){return q.q.trim()}).length;b.value='';draft.questions=Q;   // a new paste takes the place of what was there
+  draft.questions.forEach(function(z){while(z.options.length<4)z.options.push('')});
+  draw();m=document.getElementById('pm');m.className='pm ok';m.textContent=(Q.length===1?'1 question':Q.length+' questions')+' '+(old?'put in place of what was there':'added')+'. Read '+(Q.length===1?'it':'them')+' over below, then save.'+(un?' Mark the right answer on '+un+'.':'')}
 function dayCard(){var D=draft;
   return '<div class="card"><label class="f"><span>Day</span><input type="date" value="'+D.date+'" onchange="if(this.value){loadDay(this.value);draw()}"></label>'+['gemara','rashi','tosfos'].map(function(k){return'<label class="f"><span>'+LAB[k]+'</span><input dir="auto" value="'+h(D[k])+'" oninput="draft.'+k+'=this.value" placeholder="From where to where"></label>'}).join('')+
   ''+(sun(D.date)?'<p class="err" style="margin:0 0 10px">There\'s no check-in on Sundays. Pick another day.</p>':'')+'<p class="mut">Only you see this. The daily reading will come from here once it\'s added.</p><label class="opt"><input type="checkbox"'+(D.chazora?' checked':'')+' onchange="draft.chazora=this.checked"><span>Ask about Chazora today<br><span class="mut">Mondays start unchecked. Change it any day things are different.</span></span></label></div>'}
@@ -856,7 +857,7 @@ function acctCard(b){return '<div class="card"><h2>His account</h2><p class="mut
 function setPart(k){var b=S.bochurim.filter(function(x){return x.name===detail})[0],p={name:b.name,gemara:b.gemara,rashi:b.rashi,tosfos:b.tosfos};p[k]=!p[k];act('parts',p)}
 draw();getNames();
 // An open app checks for a newer version, and loads it when nobody is in the middle of something
-var VER='efb54f8806',newer=false;
+var VER='4453182de1',newer=false;
 function look(){if(window.PREVIEW||VER.indexOf('_')===0)return;fetch('version.json?'+Date.now(),{cache:'no-store'}).then(function(r){return r.json()}).then(function(v){if(v.v!==VER){newer=true;upd()}}).catch(function(){})}
 function upd(){if(!newer)return;var n=document.getElementById('n');if(!S&&(!n||!n.value)&&location.search!=='?'+'u'+VER){location.replace(location.pathname+'?u'+VER);return}
   if(S&&S.role==='staff'&&!document.getElementById('upd')){var b=document.createElement('button');b.id='upd';b.textContent='Update ready. Tap to load it';b.onclick=function(){location.replace(location.pathname+'?u'+VER)};document.body.appendChild(b)}}
