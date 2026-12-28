@@ -125,6 +125,8 @@ button.go.wait{background:#aab4c6}
 .miv h3{font-size:17px;margin:20px 0 7px}.msc b{font-size:40px}.msc span{font-size:14px}.ck.big{width:44px;height:44px}.mtop{gap:14px}.mvd strong{font-size:19px}.mp{font-size:14px;padding:3px 10px}.mparts{margin-top:14px}.mparts>div{padding:8px 12px}.mparts span:not(.ck){font-size:15px}.mparts b{font-size:17px}.ck{width:22px;height:22px}.maim{font-size:15px;margin-top:9px}.lt b{font-size:26px}.lt strong,.lt span:not(.ck){font-size:14px}.gt3 td,.gt3 th{font-size:15px;padding:7px 12px}.mbars b{font-size:14px}.won b{font-size:30px}
 .mdot{display:flex;align-items:center;gap:7px;font-size:14px;font-weight:600;color:#17553a;margin:1px 0 2px}.mdot i{width:8px;height:8px;border-radius:50%;background:#1b7a42;flex:none}.mnote{margin:12px 0 0;font-size:15px;line-height:1.4}
 .av{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.av>div{background:var(--rose2);border-radius:14px;padding:10px 13px}.av span:not(.ck){display:block;font-size:14px;font-weight:600}.av>div>div{display:flex;align-items:center;gap:7px;min-height:36px}.av b{font-size:24px;letter-spacing:-.03em}.av b.no{font-size:15px;font-weight:500;letter-spacing:0;color:#43594d}.av small{font-size:13px;color:#43594d}.av .b{background:#fdeeec}.av .b b,.av .b small{color:var(--rd)}@media(max-width:620px){.av{grid-template-columns:1fr 1fr}}
+.dq{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}.dq .hq{margin-bottom:18px}.dq legend{font-size:17px;line-height:1.35;padding:0}.big small{font-size:17px;font-weight:600;letter-spacing:0}.da{padding:10px 0;border-bottom:1px solid var(--line);line-height:1.45}.da:last-child{border:0}.dt{width:100%;margin-top:12px}.dt th,.dt td{text-align:left!important;padding:8px 6px}.dd2{margin-top:14px}.dd2 summary{cursor:pointer;font-weight:600;color:var(--blue);padding:6px 0}.dd2 h3{margin:14px 0 2px;font-size:17px}.dd2 a{font-size:15px;color:var(--blue)}
+.rt>button{white-space:nowrap;flex:none}
 </style></head><body>
 <div id="app"></div>
 <script>
@@ -249,7 +251,7 @@ function bochurView(db, name, now) {
       today.moved = { from: was.final, to: cur.final, part: best && best.k };
     }
   }
-  return { role: 'bochur', name: name, parts: PARTS.filter(function (p) { return b[p]; }), today: today, periods: ps, skip: b.skip || '', miv: mivView(db, name, now), reading: readingView(db, name, now), strip: dayStrip(db, name, ps[ps.length - 1], now), strips: ps.map(function (p) { return dayStrip(db, name, p, now); }), streak: streak(db, name, now.date),
+  return { role: 'bochur', name: name, parts: PARTS.filter(function (p) { return b[p]; }), today: today, periods: ps, skip: b.skip || '', miv: mivView(db, name, now), daf: dafView(db, b, now), reading: readingView(db, name, now), strip: dayStrip(db, name, ps[ps.length - 1], now), strips: ps.map(function (p) { return dayStrip(db, name, p, now); }), streak: streak(db, name, now.date),
     entries: db.checkins.filter(function (c) { return c.name === name; }).sort(function (a, c) { return a.date < c.date ? -1 : a.date > c.date ? 1 : 0; })
       .map(function (c) { return { id: c.id, date: c.date, out: c.out, inn: c.inn, has: c.has, right: c.right, total: c.total, note: c.note, edited: !!c.said }; }) };
 }
@@ -260,11 +262,11 @@ function staffView(db, now) {
   return { role: 'staff', date: now.date, periods: ps, allPeriods: db.periods,
     bochurim: act.map(function (b) {
       var e = db.checkins.filter(function (c) { return c.name === b.name && c.date === now.date; }).pop() || null;
-      return { name: b.name, gemara: !!b.gemara, rashi: !!b.rashi, tosfos: !!b.tosfos, skip: b.skip || '', hasPw: !!b.hash, entry: e,
+      return { name: b.name, gemara: !!b.gemara, rashi: !!b.rashi, tosfos: !!b.tosfos, skip: b.skip || '', plan: b.plan || '', hasPw: !!b.hash, entry: e,
         away: db.absent.some(function (a) { return a.name === b.name && a.date === now.date; }),
         stats: ps.map(function (p) { return stats(db, b.name, p, now.date); }) };
     }),
-    miv: mivStaff(db, now), days: db.days, tests: db.tests || [], readings: (db.readings || []).map(function (r) { var o = JSON.parse(JSON.stringify(r)); o.score = testScore(r); return o; }) };
+    daf: dafList(db), miv: mivStaff(db, now), days: db.days, tests: db.tests || [], readings: (db.readings || []).map(function (r) { var o = JSON.parse(JSON.stringify(r)); o.score = testScore(r); return o; }) };
 }
 
 function num(x, max) {
@@ -503,6 +505,35 @@ function mivRows(db, now) {
   }); });
   return rows;
 }
+// ---- Daily daf: a bochur's own plan (b.plan === 'daf'). He watches a shiur, then answers a few easy questions. One daf a day.
+// The videos and questions are in the sheet (tab daf), his answers in tab dafdone. It never touches the regular grades.
+function dafList(db) { return (db.daf || []).slice().sort(function (a, b) { return Number(a.id) - Number(b.id); }); }
+function dafMins(r) { return r.start && r.ts ? Math.max(0, Math.round((new Date(r.ts.replace(' ', 'T')) - new Date(r.start.replace(' ', 'T'))) / 60000)) : null; }
+function dafView(db, b, now) {
+  if (b.plan !== 'daf') return null;
+  var L = dafList(db), mine = (db.dafdone || []).filter(function (r) { return r.name === b.name; }), by = {}; mine.forEach(function (r) { by[r.daf] = r; });
+  var past = L.filter(function (d) { return by[d.id] && by[d.id].ts; }).map(function (d) { var r = by[d.id]; return { daf: d.id, date: r.ts.slice(0, 10), right: r.right, total: r.total, mins: dafMins(r) }; });
+  var out = { past: past, last: L.length ? L[L.length - 1].id : '', state: 'finished' }, t = past.filter(function (p) { return p.date === now.date; }).pop();
+  var next = L.filter(function (d) { return !(by[d.id] && by[d.id].ts); })[0];
+  if (t) { var d0 = find(db.daf, 'id', t.daf), r0 = by[t.daf];      // he already did it, so now he can see the right answers
+    out.state = 'done'; out.daf = t.daf; out.res = { right: r0.right, total: r0.total, list: (d0.questions || []).map(function (q, i) { return { q: q.q, his: q.options[r0.answers[i]], right: q.options[q.correct], ok: Number(r0.answers[i]) === q.correct }; }) };
+    out.more = !!next; return out; }
+  if (!next) return out;
+  out.daf = next.id;
+  if (!next.questions || !next.questions.length) { out.state = 'wait'; return out; }
+  out.state = 'open'; out.url = next.url; out.len = next.len; out.started = !!(by[next.id] && by[next.id].start);
+  if (out.started) out.questions = next.questions.map(function (q, i) { return { i: i, q: q.q, options: q.options }; });
+  return out;
+}
+function dafDo(db, b, action, p, now) {
+  var v = dafView(db, b, now); if (!v || v.state !== 'open' || v.daf !== String(p.id)) throw new Error('This daf isn\'t open now. Refresh the app.');
+  var id = b.name + '|' + v.daf, r = find(db.dafdone, 'id', id) || { id: id, name: b.name, daf: v.daf, start: '', ts: '', answers: null, right: null, total: null };
+  if (action === 'dafStart') { if (!r.start) { r.start = now.ts; db.save('dafdone', r); } return; }
+  if (!r.start) throw new Error('Watch the shiur first.');
+  var Q = find(db.daf, 'id', v.daf).questions, a = {};
+  Q.forEach(function (q, i) { var x = p.answers && p.answers[i]; if (x === undefined || !(Number(x) >= 0 && Number(x) < q.options.length)) throw new Error('Please answer every question.'); a[i] = Number(x); });
+  r.answers = a; r.total = Q.length; r.right = Q.filter(function (q, i) { return a[i] === q.correct; }).length; r.ts = now.ts; db.save('dafdone', r);
+}
 // Changes whenever a passcode does, so anyone signed in with the old one is signed out
 function stamp(db, who) {
   if (who.role === 'staff') return db.settings.staffSalt || '';
@@ -516,6 +547,7 @@ function handle(db, who, action, p, now, sys) {
     if (!b || !b.active) throw new Error('This name is no longer active. Speak to Rabbi Klein.');
     if (action === 'submit') { checkIn(db, b, p, now, '');
     } else if (action === 'takeTest') { takeTest(db, b, p, now);
+    } else if (action === 'dafStart' || action === 'dafSubmit') { dafDo(db, b, action, p, now);
     } else if (action === 'mivLate') {
       if (!mivDue(db, b, now.date)) throw new Error('You already filled this in.');
       if (!p.confirm) throw new Error('Please confirm that this is honest.');
@@ -558,8 +590,10 @@ function handle(db, who, action, p, now, sys) {
       if (g2.right !== c.right || g2.total !== c.total) { c.right = g2.right; c.total = g2.total; db.save('checkins', c); }
     });
   } else if (action === 'parts') { PARTS.forEach(function (k) { t[k] = !!p[k]; });
+    if (p.plan !== undefined) t.plan = p.plan === 'daf' ? 'daf' : '';
     if (p.skip !== undefined) t.skip = ['chazora', 'hachona', 'mivtza'].filter(function (k) { return String(p.skip).split(',').indexOf(k) >= 0; }).join(',');
     db.save('bochurim', t);
+  } else if (action === 'dafRedo') { db.del('dafdone', t.name + '|' + p.id);
   } else if (action === 'password') {
     if (!/^\d{4,12}$/.test(String(p.pw || ''))) throw new Error('A passcode is 4 or more numbers.');
     setPw(db, t, p.pw, sys);
@@ -605,11 +639,12 @@ function handle(db, who, action, p, now, sys) {
 
 // What the staff page needs to work everything out by itself. No passcodes: hash only says whether he has one.
 function pack(db) {
-  return { bochurim: db.bochurim.map(function (b) { return { name: b.name, gemara: b.gemara, rashi: b.rashi, tosfos: b.tosfos, active: b.active, skip: b.skip || '', salt: '', hash: b.hash ? '1' : '' }; }),
-    checkins: db.checkins, days: db.days, absent: db.absent, periods: db.periods, tests: db.tests || [], readings: db.readings || [], mivtza: db.mivtza || [], mivweek: db.mivweek || [], conduct: db.conduct || [], settings: {} };
+  return { bochurim: db.bochurim.map(function (b) { return { name: b.name, gemara: b.gemara, rashi: b.rashi, tosfos: b.tosfos, active: b.active, skip: b.skip || '', plan: b.plan || '', salt: '', hash: b.hash ? '1' : '' }; }),
+    checkins: db.checkins, days: db.days, absent: db.absent, periods: db.periods, tests: db.tests || [], readings: db.readings || [], mivtza: db.mivtza || [], mivweek: db.mivweek || [], conduct: db.conduct || [], daf: db.daf || [], dafdone: db.dafdone || [], settings: {} };
 }
 function makeDb(data, onChange) {
-  var key = { bochurim: 'name', checkins: 'id', days: 'date', absent: 'id', periods: 'label', tests: 'id', readings: 'id', mivtza: 'id', mivweek: 'id', conduct: 'id' }, db = data;
+  var key = { bochurim: 'name', checkins: 'id', days: 'date', absent: 'id', periods: 'label', tests: 'id', readings: 'id', mivtza: 'id', mivweek: 'id', conduct: 'id', daf: 'id', dafdone: 'id' }, db = data;
+  db.daf = db.daf || []; db.dafdone = db.dafdone || [];
   db.tests = db.tests || []; db.readings = db.readings || []; db.mivtza = db.mivtza || []; db.mivweek = db.mivweek || []; db.conduct = db.conduct || [];
   db.add = function (t, r) { db[t].push(r); onChange && onChange(t, 'add', r[key[t]], r); };
   db.save = function (t, r) {
@@ -662,7 +697,7 @@ var app=document.getElementById('app'),LAB={gemara:'Gemara',rashi:'Rashi',tosfos
 function h(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return'&#'+c.charCodeAt(0)+';'})}
 // The staff page holds the class's data and uses the same rules as the server, so it can answer a click right away
 // and save in the background. If saving fails, it goes back to what the server has and says so.
-var RAW=null,NOW=null,pend=0,chain=Promise.resolve(),QUICK=/^(away|edit|unedit|parts|reopen|addPeriod|saveDay|addBochur|remove|clearPassword|saveTest|delTest|showTest|markTest|openTest|mivMark|mivWeek|mivConduct)$/;
+var RAW=null,NOW=null,pend=0,chain=Promise.resolve(),QUICK=/^(away|edit|unedit|parts|reopen|addPeriod|saveDay|addBochur|remove|clearPassword|saveTest|delTest|showTest|markTest|openTest|dafRedo|mivMark|mivWeek|mivConduct)$/;
 function view(){var v=JSON.parse(JSON.stringify(CORE.handle(CORE.makeDb(RAW),{role:'staff'},'state',{},NOW,{})));if(detail)V=his(detail);return v}
 function his(n){return JSON.parse(JSON.stringify(CORE.handle(CORE.makeDb(RAW),{role:'staff'},'bochur',{name:n},NOW,{})))}
 function calm(){return!document.querySelector('dialog[open]')&&!/INPUT|SELECT|TEXTAREA/.test((document.activeElement||{}).tagName||'')&&tab!=='day'&&tab!=='read'}
@@ -691,7 +726,7 @@ function act(a,p,btn,after){var e=document.getElementById('err');if(e)e.textCont
   if(btn)btn.disabled=true;
   return call(a,p).then(function(r){if(r.token){token=r.token;keep(token)}after?after(r.state):(S=r.state,draw())})
   .catch(function(x){if(btn)btn.disabled=false;var e=document.getElementById('err');if(e){e.textContent=x.message;e.scrollIntoView({block:'center'})}})}
-function out(msg){if(AS&&!msg){closeAs();return}AS=null;if(token&&!msg)call('logout');token=null;keep();S=null;detail=null;draft=null;F={};tab='day';per=null;myWk=null;T=null;RD=null;G=null;draw(msg);getNames()}
+function out(msg){if(AS&&!msg){closeAs();return}AS=null;if(token&&!msg)call('logout');token=null;keep();S=null;detail=null;draft=null;F={};tab='day';per=null;myWk=null;T=null;RD=null;G=null;DA={};draw(msg);getNames()}
 function dt(d,long){var t=new Date(d+'T12:00');return long?t.toLocaleDateString('en-US',{weekday:'long'})+', '+heb(t):t.toLocaleDateString('en-US',{month:'short',day:'numeric'})}
 var HM={Tishri:'Tishrei',Heshvan:'Cheshvan',Tevet:'Teves',Nisan:'Nissan',Tamuz:'Tammuz'};
 function heb(t){var p={};new Intl.DateTimeFormat('en-US-u-ca-hebrew',{day:'numeric',month:'long'}).formatToParts(t).forEach(function(x){p[x.type]=x.value});return p.day+' '+(HM[p.month]||p.month)}
@@ -700,7 +735,7 @@ function flip(n){var p=n.split(', ');return p[1]?p[1]+' '+p[0]:n}
 function goTop(){window.scrollTo(0,0)}   // inside a button's own code, plain scrollTo would scroll the button
 function pc(x){return x==null?'–':x+'%'}
 // On a shared computer a bochur is signed out after 3 quiet minutes
-['click','keydown','touchstart'].forEach(function(e){addEventListener(e,function(){clearTimeout(idle);idle=setTimeout(function(){if(S&&S.role==='bochur'&&!AS){T=null;out('Signed out because nobody was using it.')}},T?1500000:180000)})});
+['click','keydown','touchstart'].forEach(function(e){addEventListener(e,function(){clearTimeout(idle);idle=setTimeout(function(){if(S&&S.role==='bochur'&&!AS){T=null;out('Signed out because nobody was using it.')}},T?1500000:S&&S.daf&&S.daf.state==='open'&&S.daf.started?6000000:180000)})});
 
 function band(t,sub,btn,extra){return(window.PREVIEW?PREVIEW.banner:'')+asBar()+'<div class="band"><div class="wrap"><div class="top"><div><h1>'+t+'</h1><div class="mut">'+sub+'</div></div>'+btn+'</div>'+(extra||'')+'</div></div>'}
 var SO='<button onclick="out()">Sign out</button>';
@@ -729,7 +764,7 @@ function signin(e){e.preventDefault();var g=function(i){return document.getEleme
 
 /* ---------- bochur ---------- */
 function bochur(s){if(T)return testPage(s);var t=s.today,fill=t.open&&!t.entry&&!t.away;
-  return band('Good morning,<br>'+h(first(s.name)),dt(t.date,1),'<button onclick="out()">'+(fill?'Back':'Done')+'</button>')+'<main class="wrap lift">'+testCard(s)+
+  return band('Good morning,<br>'+h(first(s.name)),dt(t.date,1),'<button onclick="out()">'+(fill?'Back':'Done')+'</button>')+'<main class="wrap lift">'+dafCard(s)+testCard(s)+
   (fill?checkin(t):(t.entry||(sun(t.date)&&s.reading&&s.reading.test)?'':sun(t.date)?'<div class="card"><h2>No check-in on Sundays</h2></div>':'<div class="card"><h2>'+(t.away?'You are marked away today':'Today\'s check-in isn\'t open yet')+'</h2><p class="mut" style="margin:0">'+(t.away?'Nothing to fill in.':'It opens once Rabbi Klein sets the day.')+'</p></div>')+(t.due&&S.role==='bochur'?mivLate():'')+(t.entry?'':mivCard(s))+dash(s,t.entry?result(t)+mivCard(s):'')+'<button class="go wide" onclick="out()">Done</button>')+'</main>'}
 // Each bochur gets the questions and answers in his own order, the same one if he leaves and comes back.
 // Every answer still carries its original number, so grading doesn't change.
@@ -812,6 +847,24 @@ function dash(s,res){var me=S.role==='bochur',P=s.periods,want=me?myWk:(S.period
   fold('days','Day by day','Logged '+c.logged+' of '+c.days,(me?'':'<p class="mut" style="margin-top:0">Tap a day to change a grade.</p>')+strip(s.strips?s.strips[at]:s.strip))+
   fold('year',(me?'Your':'His')+' year','Every two weeks',bars(s.periods))+
   fold('all','Every check-in',String(s.entries.length),'<div class="scroll"><table><tr><th>Day</th><th>Hasmoda</th><th>Outside</th><th>Inside</th><th>Hachona</th></tr>'+s.entries.slice().reverse().map(function(e){var f=function(x){return x==null?'–':x};return'<tr><td>'+(me?dt(e.date):'<button onclick="edit('+q(e.id)+',\''+e.date+'\')">'+dt(e.date)+'</button>')+(e.edited?' <em>changed</em>':'')+'</td><td>'+f(e.has)+'</td><td>'+f(e.out)+'</td><td>'+f(e.inn)+'</td><td>'+(e.total?e.right+' / '+e.total:'–')+'</td></tr>'}).join('')+'</table></div>')}
+
+/* ---------- daily daf ---------- */
+var DA={};
+function dafCard(s){var d=s.daf;if(!d)return'';var n=d.past.length,o='<div class="card"><div class="rt"><div><h2>'+(d.state==='finished'?'Maseches Megillah':'Megillah, daf '+d.daf)+'</h2><div class="mut">'+(d.state==='finished'?'You finished the whole Masechta. Mazal tov!':d.state==='done'?'Done for today':d.state==='wait'?'This daf isn\'t ready yet. Speak to Rabbi Klein.':'R\' Eli Stefansky'+(d.len?' · '+d.len.split(':').slice(0,-1).join(' hr ')+' min':''))+'</div></div>'+
+    (d.state==='open'?'<button class="go" onclick="dafGo(this)">'+(d.started?'Watch again':'Watch the shiur')+'</button>':d.state==='done'?'<strong class="big">'+d.res.right+'<small> of '+d.res.total+'</small></strong>':'')+'</div>';
+  if(d.state==='open'&&!d.started)o+='<p class="mut" style="margin:12px 0 0">It opens on All Daf. When you finish, come back here for a few questions.</p>';
+  if(d.state==='open'&&d.started)o+='<div class="dq">'+d.questions.map(function(q,k){return'<fieldset class="hq" id="d-'+q.i+'"><legend dir="auto"><b>'+(k+1)+'. '+h(q.q)+'</b></legend>'+mix(q.options,s.name+'|daf'+d.daf+'|'+q.i).map(function(z){return'<label class="opt"><input type="radio" name="d'+q.i+'"'+(DA[q.i]===z.i?' checked':'')+' onchange="DA['+q.i+']='+z.i+';this.closest(\'.hq\').classList.remove(\'miss\')"><span dir="auto">'+h(z.v)+'</span></label>'}).join('')+'</fieldset>'}).join('')+'<p id="derr" class="err" role="alert"></p><button class="go wide" onclick="dafSend(this)">Submit my answers</button></div>';
+  if(d.state==='done')o+='<div class="dq">'+d.res.list.map(function(x){return'<div class="da"><b dir="auto">'+h(x.q)+'</b><div class="'+(x.ok?'mg':'mbd')+'" dir="auto">'+(x.ok?'✓ ':'✗ ')+h(x.his)+'</div>'+(x.ok?'':'<div class="mut" dir="auto">The answer: '+h(x.right)+'</div>')+'</div>'}).join('')+'</div>'+(d.more?'<p class="mut" style="margin:12px 0 0">The next daf opens tomorrow.</p>':'');
+  var tot=Number(d.last)-1;return o+'<div class="meter" style="margin:16px 0 6px"><i style="width:'+n/Math.max(1,tot)*100+'%"></i></div><div class="mut">'+n+' of '+tot+' dapim done</div></div>'}
+function dafGo(b){if(AS){var x=b.closest('.card').querySelector('p');if(x)x.textContent='You\'re only looking at his screen.';return}var d=S.daf;open(d.url,'_blank','noopener');if(d.started)return;call('dafStart',{id:d.daf}).then(function(r){S=r.state;DA={};draw()}).catch(function(e){var p=b.closest('.card').querySelector('p');if(p)p.textContent=e.message})}
+function dafSend(b){var e=document.getElementById('derr'),q=S.daf.questions.filter(function(x){return DA[x.i]===undefined});if(AS){e.textContent='You\'re only looking at his screen.';return}
+  if(q.length){q.forEach(function(x){document.getElementById('d-'+x.i).classList.add('miss')});e.textContent=(q.length===1?'1 question is':q.length+' questions are')+' still empty.';return}
+  b.disabled=true;e.textContent='';call('dafSubmit',{id:S.daf.daf,answers:DA}).then(function(r){S=r.state;DA={};draw();goTop()}).catch(function(x){b.disabled=false;e.textContent=x.message})}
+// Staff: on his own page
+function dafStaff(b){var on=b.plan==='daf',v=V.daf,L=S.daf||[],R=L.filter(function(d){return d.questions&&d.questions.length});if(!L.length)return'';
+  return'<div class="card"><div class="rt"><div><h2>Daily daf</h2><div class="mut">Maseches Megillah. A shiur a day, then a few questions. Separate from his grade.</div></div><button class="'+(on?'':'go')+'" onclick="act(\'parts\',{name:detail,gemara:'+b.gemara+',rashi:'+b.rashi+',tosfos:'+b.tosfos+',plan:\''+(on?'':'daf')+'\'},this)">'+(on?'Turn off':'Turn on')+'</button></div>'+
+  (on&&v?(v.past.length?'<table class="dt"><tr><th>Daf</th><th>Day</th><th>Score</th><th>Time</th><th></th></tr>'+v.past.slice().reverse().map(function(p){return'<tr><td>'+p.daf+'</td><td>'+dt(p.date)+'</td><td><b>'+p.right+'</b> of '+p.total+'</td><td>'+(p.mins==null?'–':p.mins+' min')+'</td><td><button class="plain" onclick="act(\'dafRedo\',{name:detail,id:\''+p.daf+'\'},this)">Redo</button></td></tr>'}).join('')+'</table><p class="mut" style="margin:8px 0 0">Time is from when he opened the shiur until he submitted.</p>':'<p class="mut" style="margin:12px 0 0">He hasn\'t done one yet. He starts with daf '+v.daf+'.</p>'):'')+
+  '<details class="dd2"><summary>Look over the questions (ready through daf '+(R.length?R[R.length-1].id:'–')+')</summary>'+R.map(function(d){return'<h3>Daf '+d.id+' <a href="'+h(d.url)+'" target="_blank" rel="noopener">Watch</a></h3>'+d.questions.map(function(q){return'<div class="da"><b dir="auto">'+h(q.q)+'</b>'+q.options.map(function(o,i){return'<div dir="auto" class="'+(i===q.correct?'mg':'mut')+'">'+(i===q.correct?'✓ ':'')+h(o)+'</div>'}).join('')+'</div>'}).join('')}).join('')+'</details></div>'}
 
 /* ---------- weekly reading test ---------- */
 var T=null,TK=null;   // T = the answers he's writing. They're also kept on this device until he hands it in.
@@ -989,7 +1042,7 @@ function todayTable(){var v=function(x,m){return x==null?'<td class="z">–</td>
     return e?'<tr>'+n+v(e.has,10)+v(e.out,5)+v(e.inn,5)+v(e.total?e.right:null,e.total)+'<td>'+(e.said?'<em>changed</em>':e.by?'<em>by you</em>':'')+'</td></tr>':'<tr class="wait">'+n+'<td colspan="4"><span class="st '+(b.away?'':'no')+'">'+(b.away?'Away':'Not in yet')+'</span></td><td>'+a+'</td></tr>'}).join('')+'</table></div>'}
 function desk(){setPer();var E='<p id="err" class="err" role="alert"></p>',m;
   if(detail){var b=S.bochurim.filter(function(x){return x.name===detail})[0],i=S.bochurim.indexOf(b),n=S.bochurim.length,at=function(k){return q(S.bochurim[(i+k+n)%n].name)};
-    m=head(h(flip(b.name)),(b.entry?'Checked in today':b.away?'Away today':sun(S.date)?'No check-in on Sundays':'Not in yet today')+' · '+V.entries.length+' check-ins this year','<button onclick="openB('+at(-1)+')">Previous</button><button onclick="openB('+at(1)+')">Next</button>')+mivCard(V)+'<div class="pd">'+dash(V)+respCard(b)+acctCard(b)+'</div>'}
+    m=head(h(flip(b.name)),(b.entry?'Checked in today':b.away?'Away today':sun(S.date)?'No check-in on Sundays':'Not in yet today')+' · '+V.entries.length+' check-ins this year','<button onclick="openB('+at(-1)+')">Previous</button><button onclick="openB('+at(1)+')">Next</button>')+mivCard(V)+'<div class="pd">'+dash(V)+respCard(b)+dafStaff(b)+acctCard(b)+'</div>'}
   else if(tab==='day'){if(!draft)loadDay(sun(S.date)?plus(S.date,1):S.date);m=head('Set the day',dt(draft.date,1),saveBtn(''))+E+'<div class="dgrid flip"><div>'+dayCard()+'</div><div>'+qCard()+'</div></div>'}
   else if(tab==='read')m=head('Reading test',G?'':'Set it, grade it, then show the grades',readTop())+E+tRead();
   else if(tab==='miv')m=head('Yud Shevat Mivtza','Kept apart from the regular grades','<button onclick="peekMiv()">Example: check-in</button><button onclick="peekMiv(1)">Example: results page</button>')+E+tMiv();
@@ -1084,7 +1137,7 @@ function clsSet(){return '<div class="sets">'+(function(){var L=S.bochurim.filte
   '<div class="card"><h2>Add a bochur</h2><div class="row"><input class="grow" style="width:auto" id="nb" aria-label="Name" placeholder="Last, First"><button onclick="act(\'addBochur\',{newName:document.getElementById(\'nb\').value},this)">Add</button></div></div>'+
   '<div class="card"><h2>Add the next weeks</h2><label class="f"><span>Name</span><input id="pl" dir="auto" placeholder="Week 17-18, ..."></label><div class="row"><label class="f grow"><span>From</span><input type="date" id="ps"></label><label class="f grow"><span>To</span><input type="date" id="pe"></label></div><button onclick="act(\'addPeriod\',{label:document.getElementById(\'pl\').value,start:document.getElementById(\'ps\').value,end:document.getElementById(\'pe\').value},this)">Add</button></div></div>'}
 function person(){var b=S.bochurim.filter(function(x){return x.name===detail})[0];
-  return band(h(flip(b.name)),'Logged '+V.entries.length+' check-ins this year','<button onclick="detail=null;draw()">Back</button>')+'<main class="wrap lift">'+mivCard(V)+respCard(b)+dash(V)+acctCard(b)+'</main>'}
+  return band(h(flip(b.name)),'Logged '+V.entries.length+' check-ins this year','<button onclick="detail=null;draw()">Back</button>')+'<main class="wrap lift">'+mivCard(V)+respCard(b)+dafStaff(b)+dash(V)+acctCard(b)+'</main>'}
 function hasSkip(b,k){return(b.skip||'').split(',').indexOf(k)>=0}
 function setSkip(k){var b=S.bochurim.filter(function(x){return x.name===detail})[0],l=(b.skip||'').split(',').filter(Boolean),i=l.indexOf(k);if(i<0)l.push(k);else l.splice(i,1);act('parts',{name:b.name,gemara:b.gemara,rashi:b.rashi,tosfos:b.tosfos,skip:l.join(',')})}
 function respCard(b){return '<div class="card"><h2>His check-in asks for</h2><div class="seg" style="margin:10px 0 22px"><button aria-pressed="true" disabled style="opacity:1">Hasmoda</button>'+[['chazora','Chazora'],['hachona','Hachona'],['mivtza','Mivtza']].map(function(x){return'<button aria-pressed="'+!hasSkip(b,x[0])+'" onclick="setSkip(\''+x[0]+'\')">'+x[1]+'</button>'}).join('')+'</div><div><h2>Responsible for</h2><div class="mut" style="margin-bottom:10px">For his daily reading, once that\'s added.</div><div class="seg">'+['gemara','rashi','tosfos'].map(function(k){return'<button aria-pressed="'+b[k]+'" onclick="setPart(\''+k+'\')">'+LAB[k]+'</button>'}).join('')+'</div></div></div>'}
@@ -1093,7 +1146,7 @@ function acctCard(b){return '<div class="card"><h2>His account</h2><p class="mut
 function setPart(k){var b=S.bochurim.filter(function(x){return x.name===detail})[0],p={name:b.name,gemara:b.gemara,rashi:b.rashi,tosfos:b.tosfos};p[k]=!p[k];act('parts',p)}
 draw();getNames();
 // An open app checks for a newer version, and loads it when nobody is in the middle of something
-var VER='2e629901ef',newer=false;
+var VER='988d8a1ea8',newer=false;
 function look(){if(window.PREVIEW||VER.indexOf('_')===0)return;fetch('version.json?'+Date.now(),{cache:'no-store'}).then(function(r){return r.json()}).then(function(v){if(v.v!==VER){newer=true;upd()}}).catch(function(){})}
 function upd(){if(!newer)return;var n=document.getElementById('n');if(!S&&(!n||!n.value)&&location.search!=='?'+'u'+VER){location.replace(location.pathname+'?u'+VER);return}
   if(S&&S.role==='staff'&&!document.getElementById('upd')){var b=document.createElement('button');b.id='upd';b.textContent='Update ready. Tap to load it';b.onclick=function(){location.replace(location.pathname+'?u'+VER)};document.body.appendChild(b)}}

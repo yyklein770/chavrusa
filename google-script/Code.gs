@@ -119,7 +119,7 @@ function bochurView(db, name, now) {
       today.moved = { from: was.final, to: cur.final, part: best && best.k };
     }
   }
-  return { role: 'bochur', name: name, parts: PARTS.filter(function (p) { return b[p]; }), today: today, periods: ps, skip: b.skip || '', miv: mivView(db, name, now), reading: readingView(db, name, now), strip: dayStrip(db, name, ps[ps.length - 1], now), strips: ps.map(function (p) { return dayStrip(db, name, p, now); }), streak: streak(db, name, now.date),
+  return { role: 'bochur', name: name, parts: PARTS.filter(function (p) { return b[p]; }), today: today, periods: ps, skip: b.skip || '', miv: mivView(db, name, now), daf: dafView(db, b, now), reading: readingView(db, name, now), strip: dayStrip(db, name, ps[ps.length - 1], now), strips: ps.map(function (p) { return dayStrip(db, name, p, now); }), streak: streak(db, name, now.date),
     entries: db.checkins.filter(function (c) { return c.name === name; }).sort(function (a, c) { return a.date < c.date ? -1 : a.date > c.date ? 1 : 0; })
       .map(function (c) { return { id: c.id, date: c.date, out: c.out, inn: c.inn, has: c.has, right: c.right, total: c.total, note: c.note, edited: !!c.said }; }) };
 }
@@ -130,11 +130,11 @@ function staffView(db, now) {
   return { role: 'staff', date: now.date, periods: ps, allPeriods: db.periods,
     bochurim: act.map(function (b) {
       var e = db.checkins.filter(function (c) { return c.name === b.name && c.date === now.date; }).pop() || null;
-      return { name: b.name, gemara: !!b.gemara, rashi: !!b.rashi, tosfos: !!b.tosfos, skip: b.skip || '', hasPw: !!b.hash, entry: e,
+      return { name: b.name, gemara: !!b.gemara, rashi: !!b.rashi, tosfos: !!b.tosfos, skip: b.skip || '', plan: b.plan || '', hasPw: !!b.hash, entry: e,
         away: db.absent.some(function (a) { return a.name === b.name && a.date === now.date; }),
         stats: ps.map(function (p) { return stats(db, b.name, p, now.date); }) };
     }),
-    miv: mivStaff(db, now), days: db.days, tests: db.tests || [], readings: (db.readings || []).map(function (r) { var o = JSON.parse(JSON.stringify(r)); o.score = testScore(r); return o; }) };
+    daf: dafList(db), miv: mivStaff(db, now), days: db.days, tests: db.tests || [], readings: (db.readings || []).map(function (r) { var o = JSON.parse(JSON.stringify(r)); o.score = testScore(r); return o; }) };
 }
 
 function num(x, max) {
@@ -373,6 +373,35 @@ function mivRows(db, now) {
   }); });
   return rows;
 }
+// ---- Daily daf: a bochur's own plan (b.plan === 'daf'). He watches a shiur, then answers a few easy questions. One daf a day.
+// The videos and questions are in the sheet (tab daf), his answers in tab dafdone. It never touches the regular grades.
+function dafList(db) { return (db.daf || []).slice().sort(function (a, b) { return Number(a.id) - Number(b.id); }); }
+function dafMins(r) { return r.start && r.ts ? Math.max(0, Math.round((new Date(r.ts.replace(' ', 'T')) - new Date(r.start.replace(' ', 'T'))) / 60000)) : null; }
+function dafView(db, b, now) {
+  if (b.plan !== 'daf') return null;
+  var L = dafList(db), mine = (db.dafdone || []).filter(function (r) { return r.name === b.name; }), by = {}; mine.forEach(function (r) { by[r.daf] = r; });
+  var past = L.filter(function (d) { return by[d.id] && by[d.id].ts; }).map(function (d) { var r = by[d.id]; return { daf: d.id, date: r.ts.slice(0, 10), right: r.right, total: r.total, mins: dafMins(r) }; });
+  var out = { past: past, last: L.length ? L[L.length - 1].id : '', state: 'finished' }, t = past.filter(function (p) { return p.date === now.date; }).pop();
+  var next = L.filter(function (d) { return !(by[d.id] && by[d.id].ts); })[0];
+  if (t) { var d0 = find(db.daf, 'id', t.daf), r0 = by[t.daf];      // he already did it, so now he can see the right answers
+    out.state = 'done'; out.daf = t.daf; out.res = { right: r0.right, total: r0.total, list: (d0.questions || []).map(function (q, i) { return { q: q.q, his: q.options[r0.answers[i]], right: q.options[q.correct], ok: Number(r0.answers[i]) === q.correct }; }) };
+    out.more = !!next; return out; }
+  if (!next) return out;
+  out.daf = next.id;
+  if (!next.questions || !next.questions.length) { out.state = 'wait'; return out; }
+  out.state = 'open'; out.url = next.url; out.len = next.len; out.started = !!(by[next.id] && by[next.id].start);
+  if (out.started) out.questions = next.questions.map(function (q, i) { return { i: i, q: q.q, options: q.options }; });
+  return out;
+}
+function dafDo(db, b, action, p, now) {
+  var v = dafView(db, b, now); if (!v || v.state !== 'open' || v.daf !== String(p.id)) throw new Error('This daf isn\'t open now. Refresh the app.');
+  var id = b.name + '|' + v.daf, r = find(db.dafdone, 'id', id) || { id: id, name: b.name, daf: v.daf, start: '', ts: '', answers: null, right: null, total: null };
+  if (action === 'dafStart') { if (!r.start) { r.start = now.ts; db.save('dafdone', r); } return; }
+  if (!r.start) throw new Error('Watch the shiur first.');
+  var Q = find(db.daf, 'id', v.daf).questions, a = {};
+  Q.forEach(function (q, i) { var x = p.answers && p.answers[i]; if (x === undefined || !(Number(x) >= 0 && Number(x) < q.options.length)) throw new Error('Please answer every question.'); a[i] = Number(x); });
+  r.answers = a; r.total = Q.length; r.right = Q.filter(function (q, i) { return a[i] === q.correct; }).length; r.ts = now.ts; db.save('dafdone', r);
+}
 // Changes whenever a passcode does, so anyone signed in with the old one is signed out
 function stamp(db, who) {
   if (who.role === 'staff') return db.settings.staffSalt || '';
@@ -386,6 +415,7 @@ function handle(db, who, action, p, now, sys) {
     if (!b || !b.active) throw new Error('This name is no longer active. Speak to Rabbi Klein.');
     if (action === 'submit') { checkIn(db, b, p, now, '');
     } else if (action === 'takeTest') { takeTest(db, b, p, now);
+    } else if (action === 'dafStart' || action === 'dafSubmit') { dafDo(db, b, action, p, now);
     } else if (action === 'mivLate') {
       if (!mivDue(db, b, now.date)) throw new Error('You already filled this in.');
       if (!p.confirm) throw new Error('Please confirm that this is honest.');
@@ -428,8 +458,10 @@ function handle(db, who, action, p, now, sys) {
       if (g2.right !== c.right || g2.total !== c.total) { c.right = g2.right; c.total = g2.total; db.save('checkins', c); }
     });
   } else if (action === 'parts') { PARTS.forEach(function (k) { t[k] = !!p[k]; });
+    if (p.plan !== undefined) t.plan = p.plan === 'daf' ? 'daf' : '';
     if (p.skip !== undefined) t.skip = ['chazora', 'hachona', 'mivtza'].filter(function (k) { return String(p.skip).split(',').indexOf(k) >= 0; }).join(',');
     db.save('bochurim', t);
+  } else if (action === 'dafRedo') { db.del('dafdone', t.name + '|' + p.id);
   } else if (action === 'password') {
     if (!/^\d{4,12}$/.test(String(p.pw || ''))) throw new Error('A passcode is 4 or more numbers.');
     setPw(db, t, p.pw, sys);
@@ -475,11 +507,12 @@ function handle(db, who, action, p, now, sys) {
 
 // What the staff page needs to work everything out by itself. No passcodes: hash only says whether he has one.
 function pack(db) {
-  return { bochurim: db.bochurim.map(function (b) { return { name: b.name, gemara: b.gemara, rashi: b.rashi, tosfos: b.tosfos, active: b.active, skip: b.skip || '', salt: '', hash: b.hash ? '1' : '' }; }),
-    checkins: db.checkins, days: db.days, absent: db.absent, periods: db.periods, tests: db.tests || [], readings: db.readings || [], mivtza: db.mivtza || [], mivweek: db.mivweek || [], conduct: db.conduct || [], settings: {} };
+  return { bochurim: db.bochurim.map(function (b) { return { name: b.name, gemara: b.gemara, rashi: b.rashi, tosfos: b.tosfos, active: b.active, skip: b.skip || '', plan: b.plan || '', salt: '', hash: b.hash ? '1' : '' }; }),
+    checkins: db.checkins, days: db.days, absent: db.absent, periods: db.periods, tests: db.tests || [], readings: db.readings || [], mivtza: db.mivtza || [], mivweek: db.mivweek || [], conduct: db.conduct || [], daf: db.daf || [], dafdone: db.dafdone || [], settings: {} };
 }
 function makeDb(data, onChange) {
-  var key = { bochurim: 'name', checkins: 'id', days: 'date', absent: 'id', periods: 'label', tests: 'id', readings: 'id', mivtza: 'id', mivweek: 'id', conduct: 'id' }, db = data;
+  var key = { bochurim: 'name', checkins: 'id', days: 'date', absent: 'id', periods: 'label', tests: 'id', readings: 'id', mivtza: 'id', mivweek: 'id', conduct: 'id', daf: 'id', dafdone: 'id' }, db = data;
+  db.daf = db.daf || []; db.dafdone = db.dafdone || [];
   db.tests = db.tests || []; db.readings = db.readings || []; db.mivtza = db.mivtza || []; db.mivweek = db.mivweek || []; db.conduct = db.conduct || [];
   db.add = function (t, r) { db[t].push(r); onChange && onChange(t, 'add', r[key[t]], r); };
   db.save = function (t, r) {
@@ -528,7 +561,7 @@ var SRC_FORM = 'FORM_ID';
 var SRC_CHECKINS = 'SHEET_ID';
 var TZ = 'America/Los_Angeles';
 var COLS = {
-  bochurim: ['name', 'gemara', 'rashi', 'tosfos', 'active', 'salt', 'hash', 'skip'],
+  bochurim: ['name', 'gemara', 'rashi', 'tosfos', 'active', 'salt', 'hash', 'skip', 'plan'],
   checkins: ['id', 'date', 'name', 'out', 'inn', 'has', 'right', 'total', 'answers', 'note', 'ts', 'said', 'by'],
   days: ['date', 'gemara', 'rashi', 'tosfos', 'chazora', 'questions'],
   absent: ['id', 'date', 'name'],
@@ -538,6 +571,8 @@ var COLS = {
   mivtza: ['id', 'date', 'name', 'on', 'ritz', 'hach', 'miss', 'xon', 'xritz', 'xhach', 'xmiss', 'zero', 'ts'],
   mivweek: ['id', 'name', 'mk', 'gt', 'rd', 'ok'],
   conduct: ['id', 'date', 'name', 'n'],
+  daf: ['id', 'url', 'len', 'questions'],
+  dafdone: ['id', 'name', 'daf', 'start', 'ts', 'answers', 'right', 'total'],
   settings: ['key', 'value']
 };
 var JSONS = { said: 1, answers: 1, questions: 1, paras: 1, words: 1, marks: 1 }, BOOLS = { gemara: 1, rashi: 1, tosfos: 1, active: 1, chazora: 1 }, NUMS = { out: 1, inn: 1, has: 1, right: 1, total: 1, mk: 1, gt: 1, rd: 1, n: 1 };
@@ -594,13 +629,13 @@ function memGet_() {
     var all = cache.getAll(keys), str = '';
     for (var k = 0; k < n; k++) { if (all['d3_' + k] === undefined || all['d3_' + k] === null) return null; str += all['d3_' + k]; }
     var d = JSON.parse(str);
-    return d.conduct && Date.now() - d.at < 60000 ? d : null;
+    return d.dafdone && Date.now() - d.at < 60000 ? d : null;
   } catch (e) { return null; }
 }
 function memPut_(d) {
   var cache = CacheService.getScriptCache();
   try {
-    var str = JSON.stringify({ bochurim: d.bochurim, checkins: d.checkins, days: d.days, absent: d.absent, periods: d.periods, tests: d.tests, readings: d.readings, mivtza: d.mivtza, mivweek: d.mivweek, conduct: d.conduct, settings: d.settings, at: d.at || Date.now() }), o = {}, n = 0;
+    var str = JSON.stringify({ bochurim: d.bochurim, checkins: d.checkins, days: d.days, absent: d.absent, periods: d.periods, tests: d.tests, readings: d.readings, mivtza: d.mivtza, mivweek: d.mivweek, conduct: d.conduct, daf: d.daf, dafdone: d.dafdone, settings: d.settings, at: d.at || Date.now() }), o = {}, n = 0;
     for (var i = 0; i < str.length; i += 30000) o['d3_' + n++] = str.slice(i, i + 30000);
     cache.remove('d3n'); cache.putAll(o, 600); cache.put('d3n', String(n), 600);
   } catch (e) { cache.remove('d3n'); }
@@ -664,7 +699,7 @@ function grades_(db, now) {
       if (all.length > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), all.length - sh.getMaxRows());
       sh.clearContents(); sh.getRange(1, 1, all.length, head.length).setValues(all); sh.setFrozenRows(1);
     };
-    ss.getSheetByName('checkins').getRange('L1:M1').setValues([['said', 'by']]); ss.getSheetByName('bochurim').getRange('H1').setValue('skip');
+    ss.getSheetByName('checkins').getRange('L1:M1').setValues([['said', 'by']]); ss.getSheetByName('bochurim').getRange('H1:I1').setValues([['skip', 'plan']]);
     put('Grades', GRADE_COLS, rows);
     if (db.tests.length) put('Reading Grades', READ_COLS, readRows(db));
     if (now.date >= MV.start) put('Mivtza Scores', MIV_COLS, mivRows(db, now));
