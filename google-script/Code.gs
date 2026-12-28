@@ -89,7 +89,8 @@ function find(list, k, v) { for (var i = 0; i < list.length; i++) if (list[i][k]
 function skips(b, k) { return String(b && b.skip || '').split(',').indexOf(k) >= 0; }
 function myQuestions(day, b) {
   if (skips(b, 'hachona')) return [];
-  return (day.questions || []).map(function (q, i) { return { i: i, part: q.part, q: q.q, options: q.options, correct: q.correct }; })
+  // two questions a day, never more
+  return (day.questions || []).slice(0, 2).map(function (q, i) { return { i: i, part: q.part, q: q.q, options: q.options, correct: q.correct }; })
     .filter(function (q) { return q.part === 'all' || b[q.part]; });
 }
 function gradeEntry(day, b, answers) {
@@ -288,6 +289,8 @@ function handle(db, who, action, p, now, sys) {
       if (correct < 0) throw new Error('Mark the right answer for: ' + q.q);
       return { part: PARTS.indexOf(q.part) >= 0 ? q.part : 'all', q: String(q.q).trim(), options: keep, correct: correct };
     });
+    if (qs.length > 2) throw new Error('There are only two Hachona questions a day. Refresh the app and try again.');
+    if (qs.length === 1) throw new Error('Fill in both Hachona questions, or leave both empty.');
     var d = { date: p.date, gemara: p.gemara || '', rashi: p.rashi || '', tosfos: p.tosfos || '', chazora: !!p.chazora, questions: qs };
     db.save('days', d);
     db.checkins.forEach(function (c) {          // fixing an answer key re-grades whoever already checked in
