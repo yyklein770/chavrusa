@@ -107,7 +107,7 @@ function bochurView(db, name, now) {
     // The right answers never leave the server. After he submits he gets only his score, since others may not have taken it yet.
     today.questions = entry ? [] : myQuestions(day, b).map(function (q) { return { i: q.i, part: q.part, q: q.q, options: q.options }; });
   }
-  today.miv = mivAsks(b, now.date);
+  today.miv = mivAsks(b, now.date); today.notes = mivNotes(db, now.date);
   if (entry) today.entry = { date: entry.date, out: entry.out, inn: entry.inn, has: entry.has, right: entry.right, total: entry.total, edited: !!entry.said };
   var ps = db.periods.filter(function (p) { return p.start <= now.date; }).map(function (p) { return stats(db, name, p, now.date); })
     .filter(function (s) { return s.days; });
@@ -159,10 +159,10 @@ function checkIn(db, b, p, now, by) {
     if (p.answers[q.i] === undefined) throw new Error('Please answer every question.');
     e.answers[q.i] = Number(p.answers[q.i]);
   });
-  var mv = mivAsks(b, now.date) ? mivAnswers(p.miv) : null;
+  var mv = mivAsks(b, now.date) ? mivAnswers(p.miv, mivNotes(db, now.date)) : null;
   var g = gradeEntry(day, b, e.answers); e.right = g.right; e.total = g.total;
   db.add('checkins', e);
-  if (mv) { var mr = mivRow(db, now.date, b.name); mr.on = mv.on; mr.ritz = mv.ritz; mr.hach = mv.hach; mr.miss = String(mv.miss); mr.ts = now.ts; db.save('mivtza', mr); }
+  if (mv) { var mr = mivRow(db, now.date, b.name); mr.on = mv.on; mr.ritz = mv.ritz; mr.hach = mv.hach; mr.miss = mivNotes(db, now.date) ? String(mv.miss) : ''; mr.ts = now.ts; db.save('mivtza', mr); }
 }
 // ---- Weekly reading test: 2 of the paragraphs (28 each), 6 of the words (4 each), and 20 for his marked Gemara
 var RT = { p: 2, pv: 28, w: 6, wv: 4, gv: 20 };
@@ -258,13 +258,17 @@ var MV = { start: '2026-12-29', end: '2027-01-15', score: 80, test: 80, read: 75
 var MPARTS = [['on', 10], ['ritz', 15], ['has', 20], ['inn', 20], ['hach', 10], ['miss', 25]];
 function inMiv(d) { return d >= MV.start && d <= MV.end; }
 function mivAsks(b, d) { return inMiv(d) && !sunday(d) && !skips(b, 'mivtza'); }
+// No Chazora that day (Mondays) means there was no shiur the day before, so there are no notes to ask about
+function mivNotes(db, d) { var x = find(db.days, 'date', d); return x ? !!x.chazora : new Date(d + 'T12:00:00Z').getUTCDay() !== 1; }
 function mivWk(d) { return MV.weeks.filter(function (w) { return d <= w.end; })[0] || MV.weeks[MV.weeks.length - 1]; }
 function mivVal(r, k) { return r ? r['x' + k] || r[k] || '' : ''; }      // what staff marked comes before what he wrote
 function mivStep(d) { var t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + 1); return t.toISOString().slice(0, 10); }
 function mivDay(db, name, d, now) {
   var c = db.checkins.filter(function (x) { return x.name === name && x.date === d; }).pop() || null, r = find(db.mivtza, 'id', d + '|' + name);
   var out = { date: d, state: c ? 'in' : db.absent.some(function (a) { return a.name === name && a.date === d; }) ? 'away' : d === now.date ? 'open' : 'missed', zero: !!(r && r.zero), score: null, parts: [] };
+  var notes = mivNotes(db, d);
   MPARTS.forEach(function (p) {
+    if (p[0] === 'miss' && !notes) return;
     var k = p[0], v = k === 'has' || k === 'inn' ? (c ? c[k] : null) : mivVal(r, k), got = 0;
     if (c && v === null) return;      // not asked, like Chazora on Mondays
     if (k === 'has') got = v * 2; else if (k === 'inn') got = v * 4;
@@ -323,9 +327,9 @@ function mivStaff(db, now) {
 }
 function mivRow(db, d, name) { return find(db.mivtza, 'id', d + '|' + name) || { id: d + '|' + name, date: d, name: name, on: '', ritz: '', hach: '', miss: '', xon: '', xritz: '', xhach: '', xmiss: '', zero: '', ts: '' }; }
 function mivMissOk(v) { return v === 'none' || /^(\d|1[0-3])$/.test(v); }
-function mivAnswers(m) {      // checks his part of the check-in before anything is saved
+function mivAnswers(m, notes) {      // checks his part of the check-in before anything is saved
   m = m || {};
-  if (['on', 'ritz', 'hach'].some(function (k) { return m[k] !== 'yes' && m[k] !== 'no'; }) || !mivMissOk(String(m.miss))) throw new Error('Please answer the Yud Shevat Mivtza questions. If you don\'t see them, refresh the app.');
+  if (['on', 'ritz', 'hach'].some(function (k) { return m[k] !== 'yes' && m[k] !== 'no'; }) || (notes && !mivMissOk(String(m.miss)))) throw new Error('Please answer the Yud Shevat Mivtza questions. If you don\'t see them, refresh the app.');
   return m;
 }
 function staffMiv(db, action, p, now, t) {      // returns true when it was one of these
