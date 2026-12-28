@@ -107,7 +107,7 @@ function bochurView(db, name, now) {
     // The right answers never leave the server. After he submits he gets only his score, since others may not have taken it yet.
     today.questions = entry ? [] : myQuestions(day, b).map(function (q) { return { i: q.i, part: q.part, q: q.q, options: q.options }; });
   }
-  today.miv = mivAsks(b, now.date); today.notes = mivNotes(db, now.date);
+  today.miv = mivAsks(b, now.date); today.notes = mivNotes(db, now.date); today.due = mivDue(db, b, now.date);
   if (entry) today.entry = { date: entry.date, out: entry.out, inn: entry.inn, has: entry.has, right: entry.right, total: entry.total, edited: !!entry.said };
   var ps = db.periods.filter(function (p) { return p.start <= now.date; }).map(function (p) { return stats(db, name, p, now.date); })
     .filter(function (s) { return s.days; });
@@ -253,8 +253,8 @@ function readRows(db) {
   return rows;
 }
 // ---- Yud Shevat Mivtza 5787. Its own data (tabs mivtza and mivweek), next to the regular grades and never part of them.
-var MV = { start: '2026-12-29', end: '2027-01-15', score: 80, test: 80, read: 75, marks: 3, weeks: [
-  { id: '1', start: '2026-12-29', end: '2027-01-01', heb: 'י״ט - כ״ב טבת' }, { id: '2', start: '2027-01-03', end: '2027-01-08', heb: 'כ״ד - כ״ט טבת' }, { id: '3', start: '2027-01-10', end: '2027-01-15', heb: 'ב׳ - ז׳ שבט' }] };
+var MV = { start: '2026-12-28', end: '2027-01-15', score: 80, test: 80, read: 75, marks: 3, weeks: [
+  { id: '1', start: '2026-12-28', end: '2027-01-01', heb: 'י״ח - כ״ב טבת' }, { id: '2', start: '2027-01-03', end: '2027-01-08', heb: 'כ״ד - כ״ט טבת' }, { id: '3', start: '2027-01-10', end: '2027-01-15', heb: 'ב׳ - ז׳ שבט' }] };
 var MPARTS = [['on', 10], ['ritz', 15], ['has', 20], ['inn', 20], ['hach', 10], ['miss', 25]];
 function inMiv(d) { return d >= MV.start && d <= MV.end; }
 function mivAsks(b, d) { return inMiv(d) && !sunday(d) && !skips(b, 'mivtza'); }
@@ -276,7 +276,7 @@ function mivDay(db, name, d, now) {
     else got = v === 'yes' ? p[1] : 0;
     out.parts.push({ k: k, max: p[1], got: got, v: v, fixed: !!(r && r['x' + k]) });
   });
-  if (c) { var g = 0, m = 0; out.parts.forEach(function (x) { g += x.got; m += x.max; }); out.score = out.zero ? 0 : Math.round(g / m * 100); } else if (out.state === 'missed' || (out.zero && out.state === 'open')) out.score = 0;      // a 0 from staff counts right away
+  if (c) { var g = 0, m = 0; out.parts.forEach(function (x) { g += x.got; m += x.max; }); out.score = out.zero ? 0 : out.parts.some(function (x) { return x.v === ''; }) ? null : Math.round(g / m * 100); }      // nothing counts until the Mivtza part is filled in else if (out.state === 'missed' || (out.zero && out.state === 'open')) out.score = 0;      // a 0 from staff counts right away
   return out;
 }
 // The days that count so far, and the Monday to Thursday days still to come
@@ -312,7 +312,7 @@ function mivView(db, name, now, staff) {
   if (!b || skips(b, 'mivtza') || now.date < MV.start || now.date > '2027-01-24') return null;
   var w = mivWk(now.date), i = MV.weeks.indexOf(w), wk = mivSpan(db, name, [w], now, staff), all = mivSpan(db, name, MV.weeks, now, staff), d = mivDay(db, name, now.date, now);
   var past = all.days.filter(function (x) { return x.score !== null && x.date < now.date; }), last = past[past.length - 1];
-  return { week: Number(w.id), heb: w.heb, today: d.state === 'in' ? d : null, last: last ? last.score : null, wk: wk, all: all,
+  return { week: Number(w.id), heb: w.heb, today: d.state === 'in' && d.score !== null ? d : null, last: last ? last.score : null, wk: wk, all: all,
     weeks: MV.weeks.slice(0, i + 1).map(function (x) { return { id: x.id, avg: x === w ? wk.avg : mivSpan(db, name, [x], now, staff).avg }; }) };
 }
 // Raffle: a good week in all four goals, with his marks in. Staff can let someone in himself.
@@ -326,6 +326,9 @@ function mivStaff(db, now) {
   }) };
 }
 function mivRow(db, d, name) { return find(db.mivtza, 'id', d + '|' + name) || { id: d + '|' + name, date: d, name: name, on: '', ritz: '', hach: '', miss: '', xon: '', xritz: '', xhach: '', xmiss: '', zero: '', ts: '' }; }
+// He checked in before the Mivtza questions were there, so he can still fill in just that part, once
+function mivDue(db, b, d) { var r = find(db.mivtza, 'id', d + '|' + b.name); return mivAsks(b, d) && !(r && r.on) && db.checkins.some(function (c) { return c.name === b.name && c.date === d; }); }
+function mivSave(db, b, p, now) { var m = mivAnswers(p, mivNotes(db, now.date)), r = mivRow(db, now.date, b.name); r.on = m.on; r.ritz = m.ritz; r.hach = m.hach; r.miss = mivNotes(db, now.date) ? String(m.miss) : ''; r.ts = now.ts; db.save('mivtza', r); }
 function mivMissOk(v) { return v === 'none' || /^(\d|1[0-3])$/.test(v); }
 function mivAnswers(m, notes) {      // checks his part of the check-in before anything is saved
   m = m || {};
@@ -371,6 +374,10 @@ function handle(db, who, action, p, now, sys) {
     if (!b || !b.active) throw new Error('This name is no longer active. Speak to Rabbi Klein.');
     if (action === 'submit') { checkIn(db, b, p, now, '');
     } else if (action === 'takeTest') { takeTest(db, b, p, now);
+    } else if (action === 'mivLate') {
+      if (!mivDue(db, b, now.date)) throw new Error('You already filled this in.');
+      if (!p.confirm) throw new Error('Please confirm that this is honest.');
+      mivSave(db, b, p.miv, now);
     } else if (action !== 'state') throw new Error('Not allowed.');
     return bochurView(db, b.name, now);
   }

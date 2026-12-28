@@ -237,7 +237,7 @@ function bochurView(db, name, now) {
     // The right answers never leave the server. After he submits he gets only his score, since others may not have taken it yet.
     today.questions = entry ? [] : myQuestions(day, b).map(function (q) { return { i: q.i, part: q.part, q: q.q, options: q.options }; });
   }
-  today.miv = mivAsks(b, now.date); today.notes = mivNotes(db, now.date);
+  today.miv = mivAsks(b, now.date); today.notes = mivNotes(db, now.date); today.due = mivDue(db, b, now.date);
   if (entry) today.entry = { date: entry.date, out: entry.out, inn: entry.inn, has: entry.has, right: entry.right, total: entry.total, edited: !!entry.said };
   var ps = db.periods.filter(function (p) { return p.start <= now.date; }).map(function (p) { return stats(db, name, p, now.date); })
     .filter(function (s) { return s.days; });
@@ -383,8 +383,8 @@ function readRows(db) {
   return rows;
 }
 // ---- Yud Shevat Mivtza 5787. Its own data (tabs mivtza and mivweek), next to the regular grades and never part of them.
-var MV = { start: '2026-12-29', end: '2027-01-15', score: 80, test: 80, read: 75, marks: 3, weeks: [
-  { id: '1', start: '2026-12-29', end: '2027-01-01', heb: 'י״ט - כ״ב טבת' }, { id: '2', start: '2027-01-03', end: '2027-01-08', heb: 'כ״ד - כ״ט טבת' }, { id: '3', start: '2027-01-10', end: '2027-01-15', heb: 'ב׳ - ז׳ שבט' }] };
+var MV = { start: '2026-12-28', end: '2027-01-15', score: 80, test: 80, read: 75, marks: 3, weeks: [
+  { id: '1', start: '2026-12-28', end: '2027-01-01', heb: 'י״ח - כ״ב טבת' }, { id: '2', start: '2027-01-03', end: '2027-01-08', heb: 'כ״ד - כ״ט טבת' }, { id: '3', start: '2027-01-10', end: '2027-01-15', heb: 'ב׳ - ז׳ שבט' }] };
 var MPARTS = [['on', 10], ['ritz', 15], ['has', 20], ['inn', 20], ['hach', 10], ['miss', 25]];
 function inMiv(d) { return d >= MV.start && d <= MV.end; }
 function mivAsks(b, d) { return inMiv(d) && !sunday(d) && !skips(b, 'mivtza'); }
@@ -406,7 +406,7 @@ function mivDay(db, name, d, now) {
     else got = v === 'yes' ? p[1] : 0;
     out.parts.push({ k: k, max: p[1], got: got, v: v, fixed: !!(r && r['x' + k]) });
   });
-  if (c) { var g = 0, m = 0; out.parts.forEach(function (x) { g += x.got; m += x.max; }); out.score = out.zero ? 0 : Math.round(g / m * 100); } else if (out.state === 'missed' || (out.zero && out.state === 'open')) out.score = 0;      // a 0 from staff counts right away
+  if (c) { var g = 0, m = 0; out.parts.forEach(function (x) { g += x.got; m += x.max; }); out.score = out.zero ? 0 : out.parts.some(function (x) { return x.v === ''; }) ? null : Math.round(g / m * 100); }      // nothing counts until the Mivtza part is filled in else if (out.state === 'missed' || (out.zero && out.state === 'open')) out.score = 0;      // a 0 from staff counts right away
   return out;
 }
 // The days that count so far, and the Monday to Thursday days still to come
@@ -442,7 +442,7 @@ function mivView(db, name, now, staff) {
   if (!b || skips(b, 'mivtza') || now.date < MV.start || now.date > '2027-01-24') return null;
   var w = mivWk(now.date), i = MV.weeks.indexOf(w), wk = mivSpan(db, name, [w], now, staff), all = mivSpan(db, name, MV.weeks, now, staff), d = mivDay(db, name, now.date, now);
   var past = all.days.filter(function (x) { return x.score !== null && x.date < now.date; }), last = past[past.length - 1];
-  return { week: Number(w.id), heb: w.heb, today: d.state === 'in' ? d : null, last: last ? last.score : null, wk: wk, all: all,
+  return { week: Number(w.id), heb: w.heb, today: d.state === 'in' && d.score !== null ? d : null, last: last ? last.score : null, wk: wk, all: all,
     weeks: MV.weeks.slice(0, i + 1).map(function (x) { return { id: x.id, avg: x === w ? wk.avg : mivSpan(db, name, [x], now, staff).avg }; }) };
 }
 // Raffle: a good week in all four goals, with his marks in. Staff can let someone in himself.
@@ -456,6 +456,9 @@ function mivStaff(db, now) {
   }) };
 }
 function mivRow(db, d, name) { return find(db.mivtza, 'id', d + '|' + name) || { id: d + '|' + name, date: d, name: name, on: '', ritz: '', hach: '', miss: '', xon: '', xritz: '', xhach: '', xmiss: '', zero: '', ts: '' }; }
+// He checked in before the Mivtza questions were there, so he can still fill in just that part, once
+function mivDue(db, b, d) { var r = find(db.mivtza, 'id', d + '|' + b.name); return mivAsks(b, d) && !(r && r.on) && db.checkins.some(function (c) { return c.name === b.name && c.date === d; }); }
+function mivSave(db, b, p, now) { var m = mivAnswers(p, mivNotes(db, now.date)), r = mivRow(db, now.date, b.name); r.on = m.on; r.ritz = m.ritz; r.hach = m.hach; r.miss = mivNotes(db, now.date) ? String(m.miss) : ''; r.ts = now.ts; db.save('mivtza', r); }
 function mivMissOk(v) { return v === 'none' || /^(\d|1[0-3])$/.test(v); }
 function mivAnswers(m, notes) {      // checks his part of the check-in before anything is saved
   m = m || {};
@@ -501,6 +504,10 @@ function handle(db, who, action, p, now, sys) {
     if (!b || !b.active) throw new Error('This name is no longer active. Speak to Rabbi Klein.');
     if (action === 'submit') { checkIn(db, b, p, now, '');
     } else if (action === 'takeTest') { takeTest(db, b, p, now);
+    } else if (action === 'mivLate') {
+      if (!mivDue(db, b, now.date)) throw new Error('You already filled this in.');
+      if (!p.confirm) throw new Error('Please confirm that this is honest.');
+      mivSave(db, b, p.miv, now);
     } else if (action !== 'state') throw new Error('Not allowed.');
     return bochurView(db, b.name, now);
   }
@@ -711,7 +718,7 @@ function signin(e){e.preventDefault();var g=function(i){return document.getEleme
 /* ---------- bochur ---------- */
 function bochur(s){if(T)return testPage(s);var t=s.today,fill=t.open&&!t.entry&&!t.away;
   return band('Good morning,<br>'+h(first(s.name)),dt(t.date,1),'<button onclick="out()">'+(fill?'Back':'Done')+'</button>')+'<main class="wrap lift">'+testCard(s)+
-  (fill?checkin(t):(t.entry||(sun(t.date)&&s.reading&&s.reading.test)?'':sun(t.date)?'<div class="card"><h2>No check-in on Sundays</h2></div>':'<div class="card"><h2>'+(t.away?'You are marked away today':'Today\'s check-in isn\'t open yet')+'</h2><p class="mut" style="margin:0">'+(t.away?'Nothing to fill in.':'It opens once Rabbi Klein sets the day.')+'</p></div>')+(t.entry?'':mivCard(s))+dash(s,t.entry?result(t)+mivCard(s):'')+'<button class="go wide" onclick="out()">Done</button>')+'</main>'}
+  (fill?checkin(t):(t.entry||(sun(t.date)&&s.reading&&s.reading.test)?'':sun(t.date)?'<div class="card"><h2>No check-in on Sundays</h2></div>':'<div class="card"><h2>'+(t.away?'You are marked away today':'Today\'s check-in isn\'t open yet')+'</h2><p class="mut" style="margin:0">'+(t.away?'Nothing to fill in.':'It opens once Rabbi Klein sets the day.')+'</p></div>')+(t.due&&S.role==='bochur'?mivLate():'')+(t.entry?'':mivCard(s))+dash(s,t.entry?result(t)+mivCard(s):'')+'<button class="go wide" onclick="out()">Done</button>')+'</main>'}
 // Each bochur gets the questions and answers in his own order, the same one if he leaves and comes back.
 // Every answer still carries its original number, so grading doesn't change.
 function mix(a,key){var x=2166136261,b=a.map(function(v,i){return{v:v,i:i}});for(var c=0;c<key.length;c++)x=Math.imul(x^key.charCodeAt(c),16777619);
@@ -835,6 +842,10 @@ function mivForm(){F.miv=F.miv||{};var m=F.miv,b=function(k,v){return'<button ty
   '<p class="mnote">These are the extra questions for the Mivtza.'+(S.today.chazora?' Your <b>Chazora Inside</b> and <b>Hasmoda</b> from above count too.':' Your <b>Hasmoda</b> from above counts too.')+'</p>'+
   MQ.map(function(q){return'<div class="mq" id="m-'+q[0]+'"><div><b>'+q[1]+'</b><small>'+q[2]+'</small></div><div class="yns" role="group" aria-label="'+q[1]+'">'+b(q[0],'yes')+b(q[0],'no')+'</div></div>'}).join('')+
   (S.today.notes?'<div class="mq nt" id="m-miss"><div><b>Notes: how many steps are you missing?</b><small>From the last shiur, including Background and Meforshim. Everything has to be filled in by the end of Chavrusa</small></div><div class="ms" role="group" aria-label="Missing steps">'+o+mb('none','I have no notes')+'</div></div>':'')+'</section>'}
+function mivLate(){return mivForm().replace('</section>','<label class="opt" style="margin-top:16px"><input type="checkbox" id="mlc"><span>I confirm that this is honest and true.</span></label><p id="err" class="err" role="alert" style="margin-top:10px"></p><button class="go rose wide" onclick="sendLate(this)">Submit the Mivtza part</button></section>')}
+function sendLate(b){var m=F.miv||{},k=['on','ritz','hach'].concat(S.today.notes?['miss']:[]).filter(function(x){return!m[x]}),e=document.getElementById('err');[].forEach.call(document.querySelectorAll('.mq'),function(x){x.classList.toggle('miss',k.indexOf(x.id.slice(2))>=0)});
+  if(k.length){e.textContent=(k.length===1?'1 question is':k.length+' questions are')+' still empty.';return}if(!document.getElementById('mlc').checked){e.textContent='Check the box to confirm that this is honest.';return}
+  act('mivLate',{miv:m,confirm:true},b,function(s){S=s;F={};draw();goTop()})}
 function pickM(k,v,b){F.miv[k]=v;[].forEach.call(b.parentNode.children,function(x){x.setAttribute('aria-pressed',x===b)});changed()}
 function mivAim(w,last){var a=w.avg;if(a==null)return'';
   if(!w.left||w.over)return a>=80?'This week finished with an 80 or higher. Yasher koach!':'This week finished under 80.'+(last?'':' Next week starts fresh.');
@@ -868,7 +879,7 @@ function mDay(M){if(!M.days.length)return'<div class="card miv"><div class="mh">
   if(M.days.indexOf(mday)<0)mday=M.days[M.days.length-1];var i=M.days.indexOf(mday),R=mB().map(function(b){return{b:b,d:b.days[i]}}),sc=R.filter(function(x){return x.d.score!=null}).map(function(x){return x.d.score});
   return'<div class="card miv"><div class="mh"><h2>'+dt(mday,1)+'</h2><select class="wsel" aria-label="Day" onchange="mday=this.value;draw()">'+M.days.slice().reverse().map(function(d){return'<option value="'+d+'"'+(d===mday?' selected':'')+'>'+dt(d,1)+'</option>'}).join('')+'</select></div>'+mTiles([['Class average',sc.length?Math.round(sc.reduce(function(a,b){return a+b},0)/sc.length):'–'],['80 or higher',sc.filter(function(x){return x>=80}).length+' of '+sc.length],['Not in yet',R.filter(function(x){return x.d.state==='open'}).length]])+'</div>'+
   '<div class="card tb"><p class="mut" style="margin:10px 0 6px">Tap a ✓ or ✗ to change it, even before he checks in. What you mark is what counts. <b>Give a 0</b> makes his whole day a 0, and you can undo it.</p><div class="scroll"><table class="mt"><tr><th>Name</th><th>Score</th><th></th><th>On time</th><th>Retzifus</th><th>Hachona Retzifus</th><th>Missing steps</th><th>Hasmoda</th><th>Inside</th></tr>'+R.map(function(x){var d=x.d,P={};d.parts.forEach(function(p){P[p.k]=p});
-    var t=function(k){var p=P[k],v=p.v;return'<td><button class="mk'+(p.fixed?' fx':'')+'" aria-label="'+MN[k]+'" onclick="act(\'mivMark\',{name:'+q(x.b.name)+',date:mday,k:\''+k+'\',v:\''+(v==='no'?(p.fixed&&d.state!=='in'?'':'yes'):'no')+'\'},this)">'+ck(v===''?null:v==='yes')+'</button></td>'},n=function(k){var p=P[k];return'<td>'+(!p||p.v==null?'–':'<b>'+p.v+'</b><small>/'+(k==='has'?10:5)+'</small>')+'</td>'},v=P.miss?P.miss.v:'',sc2='<td>'+(d.score==null?'<span class="st no">Not in yet</span>':'<b class="'+(d.score>=80?'mg':'mbd')+'">'+d.score+'</b>'+(d.state==='missed'?'<small> missed</small>':''))+'</td><td>'+zbtn(x.b.name,mday,d.zero)+'</td>';
+    var t=function(k){var p=P[k],v=p.v;return'<td><button class="mk'+(p.fixed?' fx':'')+'" aria-label="'+MN[k]+'" onclick="act(\'mivMark\',{name:'+q(x.b.name)+',date:mday,k:\''+k+'\',v:\''+(v==='no'?(p.fixed&&d.state!=='in'?'':'yes'):'no')+'\'},this)">'+ck(v===''?null:v==='yes')+'</button></td>'},n=function(k){var p=P[k];return'<td>'+(!p||p.v==null?'–':'<b>'+p.v+'</b><small>/'+(k==='has'?10:5)+'</small>')+'</td>'},v=P.miss?P.miss.v:'',sc2='<td>'+(d.score==null?'<span class="st no">'+(d.state==='in'?'Mivtza part empty':'Not in yet')+'</span>':'<b class="'+(d.score>=80?'mg':'mbd')+'">'+d.score+'</b>'+(d.state==='missed'?'<small> missed</small>':''))+'</td><td>'+zbtn(x.b.name,mday,d.zero)+'</td>';
     return'<tr class="'+(d.zero?'zr':'')+'">'+mNames(x.b)+(d.state==='away'?'<td><span class="st">Away</span></td><td colspan="7"></td>':sc2+t('on')+t('ritz')+t('hach')+(!P.miss?'<td>–</td>':'<td><select class="msel'+(P.miss.fixed?' fx':'')+'" aria-label="Missing steps" onchange="act(\'mivMark\',{name:'+q(x.b.name)+',date:mday,k:\'miss\',v:this.value},this);this.blur()"><option value=""'+(v===''?' selected':'')+'>–</option>'+Array(13).fill(0).map(function(_,k){return'<option value="'+k+'"'+(v===String(k)?' selected':'')+'>'+(k===12?'12+':k)+'</option>'}).join('')+'<option value="none"'+(v==='none'?' selected':'')+'>No notes</option></select></td>')+n('has')+n('inn'))+'</tr>'}).join('')+'</table></div></div>'}
 function mTiles(a){return'<div class="tiles t3">'+a.map(function(x){return tile(x[0],x[1])}).join('')+'</div>'}
 function why(g){var w=[];g.goals.forEach(function(x){if(x.k==='score'&&!x.ok)w.push(x.v==null?'no score yet':'score '+x.v);else if(x.k==='marks'&&x.v==null)w.push('conduct marks not in');else if(x.k==='read'&&x.wait)w.push('reading not graded');else if(x.ok===false)w.push(x.none?'reading not taken':(x.k==='test'?'test ':x.k==='read'?'reading ':'conduct marks ')+x.v)});return w}
@@ -885,7 +896,7 @@ function mWeek(M,i){var w=mW()[i],B=mB(),G=B.map(function(b){return b.weeks[i]})
   '<div class="card miv raf"><div class="mh"><h2>The raffle</h2><span>'+(inn.length?inn.length+(inn.length===1?' bochur, ':' bochurim, ')+n+(n===1?' ticket':' tickets'):'')+'</span></div>'+(inn.length?'<p style="margin:0 0 12px">'+inn.map(function(b){return h(flip(b.name))+(b.weeks[i].tickets>1?' ×2':'')}).join(', ')+'</p>'+(won?'<div class="won" role="status"><span>The winner</span><b>'+h(flip(won))+'</b></div>':'')+'<button class="go rose" onclick="pickWin('+i+')">'+(won?'Pick another name':'Pick a winner')+'</button>':'<p style="margin:0">Nobody has reached all four goals yet. A bochur shows up here once he has an 80, and his Shiur conduct marks are in.</p>')+'</div>'}
 function pickWin(i){var L=[],r=new Uint32Array(1);mB().forEach(function(b){for(var k=0;k<b.weeks[i].tickets;k++)L.push(b.name)});if(!L.length)return;crypto.getRandomValues(r);won=L[Math.floor(r[0]/4294967296*L.length)];draw()}
 function mAll(M){var B=mB(),ok=B.filter(function(b){return b.all.good&&b.all.goals[0].ok}).length,sc=B.filter(function(b){return b.all.avg!=null});
-  return'<div class="card miv"><div class="mh"><h2>The whole Mivtza</h2><span lang="he" dir="rtl">י״ט טבת – ז׳ שבט</span></div>'+mTiles([['Class average',sc.length?Math.round(sc.reduce(function(a,b){return a+b.all.avg},0)/sc.length):'–'],['On track for the trip',ok+' of '+B.length],['Days so far',M.days.filter(function(d){return B.some(function(b){return b.days[M.days.indexOf(d)].state==='in'})}).length]])+'</div>'+
+  return'<div class="card miv"><div class="mh"><h2>The whole Mivtza</h2><span lang="he" dir="rtl">י״ח טבת – ז׳ שבט</span></div>'+mTiles([['Class average',sc.length?Math.round(sc.reduce(function(a,b){return a+b.all.avg},0)/sc.length):'–'],['On track for the trip',ok+' of '+B.length],['Days so far',M.days.filter(function(d){return B.some(function(b){return b.days[M.days.indexOf(d)].state==='in'})}).length]])+'</div>'+
   '<div class="card tb"><div class="scroll"><table class="mt"><tr><th>Name</th><th>Week 1</th><th>Week 2</th><th>Week 3</th><th>Daily score</th><th>Gemara tests</th><th>Reading</th><th>Shiur conduct marks</th><th>Trip</th></tr>'+B.map(function(b){var a=b.all,g=a.goals,x=why(a).filter(function(z){return!/not in|not graded|no score/.test(z)}),mk=g[3];return'<tr>'+mNames(b)+b.weeks.map(function(w){return pcv(w.avg,80)}).join('')+pcv(a.avg,80)+pcv(g[1].v,80)+pcv(g[2].v,75)+'<td>'+(mk.v==null?'–':'<b class="'+(mk.ok?'mg':'mbd')+'">'+mk.v+'</b>')+'</td><td class="wy">'+(a.avg==null?'–':x.length?'<span class="mut sm">'+x.join(', ')+'</span>':'<span class="ch gr">✓ On track</span>')+'</td></tr>'}).join('')+'</table></div></div>'}
 // An example to show the class: a made-up bochur, on a copy, so nothing is saved
 var MEX={part:'all',options:['An answer','Another answer','A third answer']};
@@ -1067,7 +1078,7 @@ function acctCard(b){return '<div class="card"><h2>His account</h2><p class="mut
 function setPart(k){var b=S.bochurim.filter(function(x){return x.name===detail})[0],p={name:b.name,gemara:b.gemara,rashi:b.rashi,tosfos:b.tosfos};p[k]=!p[k];act('parts',p)}
 draw();getNames();
 // An open app checks for a newer version, and loads it when nobody is in the middle of something
-var VER='edbafd5586',newer=false;
+var VER='68c9a1ff0b',newer=false;
 function look(){if(window.PREVIEW||VER.indexOf('_')===0)return;fetch('version.json?'+Date.now(),{cache:'no-store'}).then(function(r){return r.json()}).then(function(v){if(v.v!==VER){newer=true;upd()}}).catch(function(){})}
 function upd(){if(!newer)return;var n=document.getElementById('n');if(!S&&(!n||!n.value)&&location.search!=='?'+'u'+VER){location.replace(location.pathname+'?u'+VER);return}
   if(S&&S.role==='staff'&&!document.getElementById('upd')){var b=document.createElement('button');b.id='upd';b.textContent='Update ready. Tap to load it';b.onclick=function(){location.replace(location.pathname+'?u'+VER)};document.body.appendChild(b)}}
