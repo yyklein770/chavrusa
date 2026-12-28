@@ -276,7 +276,8 @@ function mivDay(db, name, d, now) {
     else got = v === 'yes' ? p[1] : 0;
     out.parts.push({ k: k, max: p[1], got: got, v: v, fixed: !!(r && r['x' + k]) });
   });
-  if (c) { var g = 0, m = 0; out.parts.forEach(function (x) { g += x.got; m += x.max; }); out.score = out.zero ? 0 : out.parts.some(function (x) { return x.v === ''; }) ? null : Math.round(g / m * 100); }      // nothing counts until the Mivtza part is filled in else if (out.state === 'missed' || (out.zero && out.state === 'open')) out.score = 0;      // a 0 from staff counts right away
+  if (c) { var g = 0, m = 0; out.parts.forEach(function (x) { g += x.got; m += x.max; }); out.score = out.zero ? 0 : out.parts.some(function (x) { return x.v === ''; }) ? null : Math.round(g / m * 100); }      // nothing counts until the Mivtza part is filled in
+  else if (out.state === 'missed' || (out.zero && out.state === 'open')) out.score = 0;      // a 0 from staff counts right away
   return out;
 }
 // The days that count so far, and the Monday to Thursday days still to come
