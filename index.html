@@ -383,7 +383,7 @@ function readRows(db) {
   return rows;
 }
 // ---- Yud Shevat Mivtza 5787. Its own data (tabs mivtza and mivweek), next to the regular grades and never part of them.
-var MV = { start: '2026-12-28', end: '2027-01-15', score: 80, test: 80, read: 75, marks: 3, weeks: [
+var MV = { start: '2026-12-28', end: '2027-01-15', score: 80, test: 80, read: 75, marks: 4, weeks: [
   { id: '1', start: '2026-12-28', end: '2027-01-01', heb: 'י״ח - כ״ב טבת' }, { id: '2', start: '2027-01-03', end: '2027-01-08', heb: 'כ״ד - כ״ט טבת' }, { id: '3', start: '2027-01-10', end: '2027-01-15', heb: 'ב׳ - ז׳ שבט' }] };
 var MPARTS = [['on', 10], ['ritz', 15], ['has', 20], ['inn', 20], ['hach', 10], ['miss', 25]];
 function inMiv(d) { return d >= MV.start && d <= MV.end; }
@@ -426,12 +426,19 @@ function mivRead(db, name, w, row, now, staff) {      // reading test of these w
     return t.date === now.date ? { wait: 1 } : { none: 1 };
   }).filter(Boolean);
 }
+// Shiur conduct marks: kept day by day, and a week is their total. A number typed in for the week comes first.
+function mivMarks(db, name, w, row) {
+  if (row && row.mk !== null && row.mk !== undefined) return row.mk;
+  var L = (db.conduct || []).filter(function (c) { return c.name === name && c.date >= w.start && c.date <= w.end && c.n !== null; });
+  return L.length ? L.reduce(function (t, c) { return t + c.n; }, 0) : null;
+}
 function mivSpan(db, name, W, now, staff) {
   var a = W[0].start, z = W[W.length - 1].end, D = mivDays(db, name, a, z, now), s = D.days.filter(function (x) { return x.score !== null; }).map(function (x) { return x.score; });
   var sum = s.reduce(function (x, y) { return x + y; }, 0), av = rnd(avg(s)), rows = W.map(function (w) { return find(db.mivweek, 'id', w.id + '|' + name); }), R = [];
   W.forEach(function (w, i) { R = R.concat(mivRead(db, name, w, rows[i], now, staff)); });
   var col = function (k) { var v = avg(rows.map(function (r) { return r ? r[k] : null; })); return v === null ? null : Math.round(v * 10) / 10; };
-  var rd = rnd(avg(R.map(function (x) { return x.v === undefined ? null : x.v; }))), gt = col('gt'), mk = col('mk');
+  var rd = rnd(avg(R.map(function (x) { return x.v === undefined ? null : x.v; }))), gt = col('gt'), mk = avg(W.map(function (w, i) { return mivMarks(db, name, w, rows[i]); }));
+  if (mk !== null) mk = Math.round(mk * 10) / 10;
   var bad = R.some(function (x) { return x.none; }), wait = R.some(function (x) { return x.wait; });
   var G = [{ k: 'score', v: av, need: MV.score, ok: av === null ? null : av >= MV.score }, { k: 'test', v: gt, need: MV.test, ok: gt === null ? null : gt >= MV.test },
     { k: 'read', v: rd, need: MV.read, ok: bad ? false : rd !== null && rd < MV.read ? false : wait || rd === null ? null : true, wait: wait, none: bad }, { k: 'marks', v: mk, need: MV.marks, ok: mk === null ? null : mk <= MV.marks }];
@@ -443,7 +450,8 @@ function mivView(db, name, now, staff) {
   if (!b || skips(b, 'mivtza') || now.date < MV.start || now.date > '2027-01-24') return null;
   var w = mivWk(now.date), i = MV.weeks.indexOf(w), wk = mivSpan(db, name, [w], now, staff), all = mivSpan(db, name, MV.weeks, now, staff), d = mivDay(db, name, now.date, now);
   var past = all.days.filter(function (x) { return x.score !== null && x.date < now.date; }), last = past[past.length - 1];
-  return { week: Number(w.id), heb: w.heb, today: d.state === 'in' && d.score !== null ? d : null, last: last ? last.score : null, wk: wk, all: all,
+  var cm = (db.conduct || []).filter(function (c) { return c.name === name && c.date >= w.start && c.date <= now.date && c.n !== null; }).sort(function (x, y) { return x.date < y.date ? 1 : -1; })[0];
+  return { mark: cm ? { date: cm.date, n: cm.n } : null, week: Number(w.id), heb: w.heb, today: d.state === 'in' && d.score !== null ? d : null, last: last ? last.score : null, wk: wk, all: all,
     weeks: MV.weeks.slice(0, i + 1).map(function (x) { return { id: x.id, avg: x === w ? wk.avg : mivSpan(db, name, [x], now, staff).avg }; }) };
 }
 // Raffle: a good week in all four goals, with his marks in. Staff can let someone in himself.
@@ -452,7 +460,7 @@ function mivStaff(db, now) {
   var L = db.bochurim.filter(function (b) { return b.active && !skips(b, 'mivtza'); }), ds = classDays(db, MV.start, MV.end).filter(function (d) { return !sunday(d); });
   if (inMiv(now.date) && !sunday(now.date) && ds.indexOf(now.date) < 0) ds.push(now.date);
   return { days: ds, out: db.bochurim.filter(function (b) { return b.active && skips(b, 'mivtza'); }).map(function (b) { return b.name; }), bochurim: L.map(function (b) {
-    return { name: b.name, days: ds.map(function (d) { return mivDay(db, b.name, d, now); }), all: mivSpan(db, b.name, MV.weeks, now, true),
+    return { name: b.name, marks: ds.map(function (d) { var c = find(db.conduct || [], 'id', d + '|' + b.name); return c ? c.n : null; }), days: ds.map(function (d) { return mivDay(db, b.name, d, now); }), all: mivSpan(db, b.name, MV.weeks, now, true),
       weeks: MV.weeks.map(function (w) { var r = find(db.mivweek, 'id', w.id + '|' + b.name), g = mivSpan(db, b.name, [w], now, true); g.row = r ? { mk: r.mk, gt: r.gt, rd: r.rd, ok: r.ok } : {}; g.tickets = mivTickets(g, r); return g; }) };
   }) };
 }
@@ -473,6 +481,9 @@ function staffMiv(db, action, p, now, t) {      // returns true when it was one 
     if (p.k === 'zero') r.zero = v ? 'yes' : '';
     else { if (['on', 'ritz', 'hach', 'miss'].indexOf(p.k) < 0 || (v && !(p.k === 'miss' ? mivMissOk(v) : v === 'yes' || v === 'no'))) throw new Error('That isn\'t a choice.'); r['x' + p.k] = v === r[p.k] ? '' : v; }
     db.save('mivtza', r);
+  } else if (action === 'mivConduct') {
+    if (!t || !inMiv(p.date) || p.date > now.date) throw new Error('Pick a day of the Mivtza.');
+    db.save('conduct', { id: p.date + '|' + t.name, date: p.date, name: t.name, n: num(p.v, 50) });
   } else if (action === 'mivWeek') {
     if (!MV.weeks.some(function (w) { return w.id === String(p.week); })) throw new Error('Pick a week.');
     (t ? [t.name] : (p.names || []).filter(function (n) { return find(db.bochurim, 'name', n); })).forEach(function (n) {
@@ -595,11 +606,11 @@ function handle(db, who, action, p, now, sys) {
 // What the staff page needs to work everything out by itself. No passcodes: hash only says whether he has one.
 function pack(db) {
   return { bochurim: db.bochurim.map(function (b) { return { name: b.name, gemara: b.gemara, rashi: b.rashi, tosfos: b.tosfos, active: b.active, skip: b.skip || '', salt: '', hash: b.hash ? '1' : '' }; }),
-    checkins: db.checkins, days: db.days, absent: db.absent, periods: db.periods, tests: db.tests || [], readings: db.readings || [], mivtza: db.mivtza || [], mivweek: db.mivweek || [], settings: {} };
+    checkins: db.checkins, days: db.days, absent: db.absent, periods: db.periods, tests: db.tests || [], readings: db.readings || [], mivtza: db.mivtza || [], mivweek: db.mivweek || [], conduct: db.conduct || [], settings: {} };
 }
 function makeDb(data, onChange) {
-  var key = { bochurim: 'name', checkins: 'id', days: 'date', absent: 'id', periods: 'label', tests: 'id', readings: 'id', mivtza: 'id', mivweek: 'id' }, db = data;
-  db.tests = db.tests || []; db.readings = db.readings || []; db.mivtza = db.mivtza || []; db.mivweek = db.mivweek || [];
+  var key = { bochurim: 'name', checkins: 'id', days: 'date', absent: 'id', periods: 'label', tests: 'id', readings: 'id', mivtza: 'id', mivweek: 'id', conduct: 'id' }, db = data;
+  db.tests = db.tests || []; db.readings = db.readings || []; db.mivtza = db.mivtza || []; db.mivweek = db.mivweek || []; db.conduct = db.conduct || [];
   db.add = function (t, r) { db[t].push(r); onChange && onChange(t, 'add', r[key[t]], r); };
   db.save = function (t, r) {
     for (var i = 0; i < db[t].length; i++) if (db[t][i][key[t]] === r[key[t]]) { db[t][i] = r; onChange && onChange(t, 'set', r[key[t]], r); return; }
@@ -651,7 +662,7 @@ var app=document.getElementById('app'),LAB={gemara:'Gemara',rashi:'Rashi',tosfos
 function h(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return'&#'+c.charCodeAt(0)+';'})}
 // The staff page holds the class's data and uses the same rules as the server, so it can answer a click right away
 // and save in the background. If saving fails, it goes back to what the server has and says so.
-var RAW=null,NOW=null,pend=0,chain=Promise.resolve(),QUICK=/^(away|edit|unedit|parts|reopen|addPeriod|saveDay|addBochur|remove|clearPassword|saveTest|delTest|showTest|markTest|openTest|mivMark|mivWeek)$/;
+var RAW=null,NOW=null,pend=0,chain=Promise.resolve(),QUICK=/^(away|edit|unedit|parts|reopen|addPeriod|saveDay|addBochur|remove|clearPassword|saveTest|delTest|showTest|markTest|openTest|mivMark|mivWeek|mivConduct)$/;
 function view(){var v=JSON.parse(JSON.stringify(CORE.handle(CORE.makeDb(RAW),{role:'staff'},'state',{},NOW,{})));if(detail)V=his(detail);return v}
 function his(n){return JSON.parse(JSON.stringify(CORE.handle(CORE.makeDb(RAW),{role:'staff'},'bochur',{name:n},NOW,{})))}
 function calm(){return!document.querySelector('dialog[open]')&&!/INPUT|SELECT|TEXTAREA/.test((document.activeElement||{}).tagName||'')&&tab!=='day'&&tab!=='read'}
@@ -857,13 +868,13 @@ function mivAim(w,last){var a=w.avg;if(a==null)return'';
 function up(d,t){return'<span class="mp '+(d>0?'u':d<0?'d':'')+'">'+(d>0?'▲ Up '+d:d<0?'▼ Down '+-d:'Same as')+' '+(d?'from ':'')+t+'</span>'}
 function gv(g){return g.v!=null?g.v:g.none?'Not taken':g.wait?'Not graded yet':'–'}
 // One row of four averages: this week, or everything so far
-function avgRow(w){var me=S.role==='bochur';return'<div class="av">'+w.goals.map(function(g){var mk=g.k==='marks',no=g.v==null;return'<div class="'+(g.ok===false?'b':'')+'"><span>'+GN[g.k]+'</span><div>'+(g.ok===null?'':ck(g.ok))+'<b class="'+(no?'no':'')+'">'+(no?g.none?'Not taken':'Not in yet':g.v)+'</b></div><small>'+(g.ok===false&&!no?(mk?'Over the limit of 3':Math.round((g.need-g.v)*10)/10+' below the '+g.need+(me?' you need':' he needs')):mk?'Goal: 3 or less':'Goal: '+g.need)+'</small></div>'}).join('')+'</div>'}
+function avgRow(w,last){var me=S.role==='bochur';return'<div class="av">'+w.goals.map(function(g){var mk=g.k==='marks',no=g.v==null;return'<div class="'+(g.ok===false?'b':'')+'"><span>'+GN[g.k]+'</span><div>'+(g.ok===null?'':ck(g.ok))+'<b class="'+(no?'no':'')+'">'+(no?g.none?'Not taken':'Not in yet':g.v)+'</b></div><small>'+(g.ok===false&&!no?(mk?'Over the limit of '+g.need:Math.round((g.need-g.v)*10)/10+' below the '+g.need+(me?' you need':' he needs')):mk?'Goal: '+g.need+' or less':'Goal: '+g.need)+(mk&&last?'<br>'+new Date(last.date+'T12:00').toLocaleDateString('en-US',{weekday:'long'})+': '+last.n:'')+'</small></div>'}).join('')+'</div>'}
 function mivCard(s){var m=s.miv;if(!m)return'';var t=m.today,w=m.wk,a=m.all,W=m.weeks;
   return'<section class="card miv"><div class="mh"><h2>Yud Shevat Mivtza</h2><span>Week '+m.week+' · <bdi lang="he">'+m.heb+'</bdi></span></div>'+
   (t?'<div class="mtop">'+ck(t.score>=80,1)+'<div class="msc"><b class="'+(t.score<80?'lo':'')+'">'+t.score+'</b><span>today, out of 100</span></div><div class="mvd"><strong>'+(t.zero?'This day is a 0':t.score>=90?'A great day':t.score>=80?'A good day':'Under 80 today')+'</strong>'+(m.last==null?'<span class="mut">The first day counted</span>':up(t.score-m.last,'the last day'))+'</div></div>'+
     (t.zero?'<p class="mz">Rabbi Klein gave this day a 0. If you have a question, speak to him.</p>':'')+
     '<div class="mparts">'+t.parts.map(function(x){return'<div>'+ck(x.got>=x.max*.8)+'<span>'+MN[x.k]+(x.k==='miss'&&x.v!==''?'<small>'+(x.v==='none'?'no notes':x.v==='0'?'nothing missing':x.v+' missing')+'</small>':'')+'</span><b class="'+(x.got<x.max*.8?'lo':'')+'">'+x.got+'<i>/'+x.max+'</i></b></div>'}).join('')+'</div>':'')+
-  '<h3>This week\'s average</h3>'+avgRow(w)+'<p class="maim">'+mivAim(w,m.week===3)+'</p>'+
+  '<h3>This week\'s average</h3>'+avgRow(w,m.mark)+'<p class="maim">'+mivAim(w,m.week===3)+'</p>'+
   (W.length>1?'<h3>Total average</h3>'+avgRow(a):'')+zRow(s)+'</section>'}
 // ---- staff
 var mvw='day',mday=null,won=null;
@@ -879,9 +890,12 @@ function mNames(b){return'<td><button onclick="openB('+q(b.name)+')">'+h(b.name)
 function mDay(M){if(!M.days.length)return'<div class="card miv"><div class="mh"><h2>'+(S.date<CORE.MV.start?'Starts '+dt(CORE.MV.start,1):'No days yet')+'</h2></div><p style="margin:0">The questions show up by themselves at the bottom of the check-in on that day. Press <b>Example: check-in</b> to try it now, or show it to the class.</p></div>';
   if(M.days.indexOf(mday)<0)mday=M.days[M.days.length-1];var i=M.days.indexOf(mday),R=mB().map(function(b){return{b:b,d:b.days[i]}}),sc=R.filter(function(x){return x.d.score!=null}).map(function(x){return x.d.score});
   return'<div class="card miv"><div class="mh"><h2>'+dt(mday,1)+'</h2><select class="wsel" aria-label="Day" onchange="mday=this.value;draw()">'+M.days.slice().reverse().map(function(d){return'<option value="'+d+'"'+(d===mday?' selected':'')+'>'+dt(d,1)+'</option>'}).join('')+'</select></div>'+mTiles([['Class average',sc.length?Math.round(sc.reduce(function(a,b){return a+b},0)/sc.length):'–'],['80 or higher',sc.filter(function(x){return x>=80}).length+' of '+sc.length],['Not in yet',R.filter(function(x){return x.d.state==='open'}).length]])+'</div>'+
-  '<div class="card tb"><p class="mut" style="margin:10px 0 6px">Tap a ✓ or ✗ to change it, even before he checks in. What you mark is what counts. <b>Give a 0</b> makes his whole day a 0, and you can undo it.</p><div class="scroll"><table class="mt"><tr><th>Name</th><th>Score</th><th></th><th>On time</th><th>Retzifus</th><th>Hachona Retzifus</th><th>Missing steps</th><th>Hasmoda</th><th>Inside</th></tr>'+R.map(function(x){var d=x.d,P={};d.parts.forEach(function(p){P[p.k]=p});
+  '<div class="card tb"><p class="mut" style="margin:10px 0 6px">Tap a ✓ or ✗ to change it, even before he checks in. What you mark is what counts. <b>Give a 0</b> makes his whole day a 0, and you can undo it.</p><div class="scroll"><table class="mt"><tr><th>Name</th><th>Score</th><th></th><th>On time</th><th>Retzifus</th><th>Hachona Retzifus</th><th>Missing steps</th><th>Hasmoda</th><th>Inside</th><th>Conduct marks</th></tr>'+R.map(function(x,k){var d=x.d,P={};d.parts.forEach(function(p){P[p.k]=p});
     var t=function(k){var p=P[k],v=p.v;return'<td><button class="mk'+(p.fixed?' fx':'')+'" aria-label="'+MN[k]+'" onclick="act(\'mivMark\',{name:'+q(x.b.name)+',date:mday,k:\''+k+'\',v:\''+(v==='no'?(p.fixed&&d.state!=='in'?'':'yes'):'no')+'\'},this)">'+ck(v===''?null:v==='yes')+'</button></td>'},n=function(k){var p=P[k];return'<td>'+(!p||p.v==null?'–':'<b>'+p.v+'</b><small>/'+(k==='has'?10:5)+'</small>')+'</td>'},v=P.miss?P.miss.v:'',sc2='<td>'+(d.score==null?'<span class="st no">'+(d.state==='in'?'Mivtza part empty':'Not in yet')+'</span>':'<b class="'+(d.score>=80?'mg':'mbd')+'">'+d.score+'</b>'+(d.state==='missed'?'<small> missed</small>':''))+'</td><td>'+zbtn(x.b.name,mday,d.zero)+'</td>';
-    return'<tr class="'+(d.zero?'zr':'')+'">'+mNames(x.b)+(d.state==='away'?'<td><span class="st">Away</span></td><td colspan="7"></td>':sc2+t('on')+t('ritz')+t('hach')+(!P.miss?'<td>–</td>':'<td><select class="msel'+(P.miss.fixed?' fx':'')+'" aria-label="Missing steps" onchange="act(\'mivMark\',{name:'+q(x.b.name)+',date:mday,k:\'miss\',v:this.value},this);this.blur()"><option value=""'+(v===''?' selected':'')+'>–</option>'+Array(13).fill(0).map(function(_,k){return'<option value="'+k+'"'+(v===String(k)?' selected':'')+'>'+(k===12?'12+':k)+'</option>'}).join('')+'<option value="none"'+(v==='none'?' selected':'')+'>No notes</option></select></td>')+n('has')+n('inn'))+'</tr>'}).join('')+'</table></div></div>'}
+    return'<tr class="'+(d.zero?'zr':'')+'">'+mNames(x.b)+(d.state==='away'?'<td><span class="st">Away</span></td><td colspan="8"></td>':sc2+t('on')+t('ritz')+t('hach')+(!P.miss?'<td>–</td>':'<td><select class="msel'+(P.miss.fixed?' fx':'')+'" aria-label="Missing steps" onchange="act(\'mivMark\',{name:'+q(x.b.name)+',date:mday,k:\'miss\',v:this.value},this);this.blur()"><option value=""'+(v===''?' selected':'')+'>–</option>'+Array(13).fill(0).map(function(_,k){return'<option value="'+k+'"'+(v===String(k)?' selected':'')+'>'+(k===12?'12+':k)+'</option>'}).join('')+'<option value="none"'+(v==='none'?' selected':'')+'>No notes</option></select></td>')+n('has')+n('inn')+cmk(x.b,i,k))+'</tr>'}).join('')+'</table></div></div>'}
+// Shiur conduct marks for one day
+function cmk(b,i,k){var v=b.marks[i];return'<td><input class="mi" id="w-cm-'+k+'" type="number" inputmode="numeric" min="0" aria-label="Shiur conduct marks for '+h(flip(b.name))+'" value="'+(v==null?'':v)+'" onkeydown="if(event.key===\'Enter\'){var n=document.getElementById(\'w-cm-'+(k+1)+'\');n?n.focus():this.blur()}" onchange="act(\'mivConduct\',{name:'+q(b.name)+',date:mday,v:this.value},null,function(s){S=s;setTimeout(keepAt,0)})"></td>'}
+function mLast(w){var d='';S.miv.days.forEach(function(x,i){if(x>=w.start&&x<=w.end&&mB().some(function(b){return b.marks[i]!=null}))d=x});return d}
 function mTiles(a){return'<div class="tiles t3">'+a.map(function(x){return tile(x[0],x[1])}).join('')+'</div>'}
 function why(g){var w=[];g.goals.forEach(function(x){if(x.k==='score'&&!x.ok)w.push(x.v==null?'no score yet':'score '+x.v);else if(x.k==='marks'&&x.v==null)w.push('conduct marks not in');else if(x.k==='read'&&x.wait)w.push('reading not graded');else if(x.ok===false)w.push(x.none?'reading not taken':(x.k==='test'?'test ':x.k==='read'?'reading ':'conduct marks ')+x.v)});return w}
 function trend(g){var s=g.days.filter(function(d){return d.score!=null}).map(function(d){return d.score});if(s.length<2)return'<td>–</td>';var l=s.pop(),e=Math.round(s.reduce(function(a,b){return a+b},0)/s.length),d=l-e;return'<td><span class="ch '+tone(d)+'" title="His last day against the days before it">'+(d>0?'▲ '+d:d<0?'▼ '+-d:'Same')+'</span></td>'}
@@ -891,8 +905,8 @@ function keepAt(){var a=(document.activeElement||{}).id;draw();var e=a&&/^w-/.te
 function pcv(v,n){return v==null?'<td>–</td>':'<td><b class="'+(v>=n?'mg':'mbd')+'">'+v+'</b></td>'}
 function mWeek(M,i){var w=mW()[i],B=mB(),G=B.map(function(b){return b.weeks[i]}),sc=G.filter(function(g){return g.avg!=null}),inn=B.filter(function(b){return b.weeks[i].tickets}),no=B.filter(function(b){return b.weeks[i].goals[3].v==null}).map(function(b){return b.name}),n=0;inn.forEach(function(b){n+=b.weeks[i].tickets});
   return'<div class="card miv"><div class="mh"><h2>Week '+(i+1)+'</h2><span><bdi lang="he">'+w.heb+'</bdi> · '+dt(w.start)+' to '+dt(w.end)+'</span></div>'+mTiles([['Class average',sc.length?Math.round(sc.reduce(function(a,g){return a+g.avg},0)/sc.length):'–'],['80 or higher',sc.filter(function(g){return g.avg>=80}).length+' of '+sc.length],['In the raffle',inn.length]])+'</div>'+
-  '<div class="card tb"><p class="mut" style="margin:10px 0 6px">Type the Gemara test and the Shiur conduct marks. Press Enter to go down the list. The reading comes from the Reading tab by itself, or type it in. A test nobody took stays empty and doesn\'t count.</p>'+(no.length&&no.length<B.length?'<button style="margin-bottom:8px" onclick="act(\'mivWeek\',{names:'+q(no)+',week:'+(i+1)+',k:\'mk\',v:0},this)">Everyone still empty had 0 Shiur conduct marks</button>':'')+
-  '<div class="scroll"><table class="mt"><tr><th>Name</th><th>Daily score</th><th>Going</th><th>Gemara test</th><th>Reading</th><th>Shiur conduct marks</th><th>Raffle</th><th></th></tr>'+B.map(function(b,k){var g=b.weeks[i],r=g.row,x=why(g),rd=g.goals[2],nm2=q(b.name);return'<tr>'+mNames(b)+pcv(g.avg,80)+trend(g)+inp('gt',k,i,b,r.gt)+inp('rd',k,i,b,r.rd,rd.v)+inp('mk',k,i,b,r.mk)+
+  '<div class="card tb"><p class="mut" style="margin:10px 0 6px">Type the Gemara test. Press Enter to go down the list. The Shiur conduct marks add up by themselves from each day'+(mLast(w)?', and are in through '+dt(mLast(w),1):'')+'. A number you type here replaces that total. The reading comes from the Reading tab by itself, or type it in. A test nobody took stays empty and doesn\'t count.</p>'+(no.length&&no.length<B.length?'<button style="margin-bottom:8px" onclick="act(\'mivWeek\',{names:'+q(no)+',week:'+(i+1)+',k:\'mk\',v:0},this)">Everyone still empty had 0 Shiur conduct marks</button>':'')+
+  '<div class="scroll"><table class="mt"><tr><th>Name</th><th>Daily score</th><th>Going</th><th>Gemara test</th><th>Reading</th><th>Shiur conduct marks</th><th>Raffle</th><th></th></tr>'+B.map(function(b,k){var g=b.weeks[i],r=g.row,x=why(g),rd=g.goals[2],nm2=q(b.name);return'<tr>'+mNames(b)+pcv(g.avg,80)+trend(g)+inp('gt',k,i,b,r.gt)+inp('rd',k,i,b,r.rd,rd.v)+inp('mk',k,i,b,r.mk,g.goals[3].v)+
     '<td class="wy">'+(g.tickets?'<span class="ch gr">✓ In'+(g.tickets>1?', twice':'')+'</span>':r.ok==='no'?'<span class="mut sm">You took him out</span>':'<span class="mut sm">'+x.join(', ')+'</span>')+'</td><td><button class="plain dz" onclick="act(\'mivWeek\',{name:'+nm2+',week:'+(i+1)+',k:\'ok\',v:\''+(r.ok?'':g.tickets?'no':'yes')+'\'},this)">'+(r.ok?'Undo':g.tickets?'Take him out':'Let him in')+'</button></td></tr>'}).join('')+'</table></div></div>'+
   '<div class="card miv raf"><div class="mh"><h2>The raffle</h2><span>'+(inn.length?inn.length+(inn.length===1?' bochur, ':' bochurim, ')+n+(n===1?' ticket':' tickets'):'')+'</span></div>'+(inn.length?'<p style="margin:0 0 12px">'+inn.map(function(b){return h(flip(b.name))+(b.weeks[i].tickets>1?' ×2':'')}).join(', ')+'</p>'+(won?'<div class="won" role="status"><span>The winner</span><b>'+h(flip(won))+'</b></div>':'')+'<button class="go rose" onclick="pickWin('+i+')">'+(won?'Pick another name':'Pick a winner')+'</button>':'<p style="margin:0">Nobody has reached all four goals yet. A bochur shows up here once he has an 80, and his Shiur conduct marks are in.</p>')+'</div>'}
 function pickWin(i){var L=[],r=new Uint32Array(1);mB().forEach(function(b){for(var k=0;k<b.weeks[i].tickets;k++)L.push(b.name)});if(!L.length)return;crypto.getRandomValues(r);won=L[Math.floor(r[0]/4294967296*L.length)];draw()}
@@ -1079,7 +1093,7 @@ function acctCard(b){return '<div class="card"><h2>His account</h2><p class="mut
 function setPart(k){var b=S.bochurim.filter(function(x){return x.name===detail})[0],p={name:b.name,gemara:b.gemara,rashi:b.rashi,tosfos:b.tosfos};p[k]=!p[k];act('parts',p)}
 draw();getNames();
 // An open app checks for a newer version, and loads it when nobody is in the middle of something
-var VER='71d95c728c',newer=false;
+var VER='2e629901ef',newer=false;
 function look(){if(window.PREVIEW||VER.indexOf('_')===0)return;fetch('version.json?'+Date.now(),{cache:'no-store'}).then(function(r){return r.json()}).then(function(v){if(v.v!==VER){newer=true;upd()}}).catch(function(){})}
 function upd(){if(!newer)return;var n=document.getElementById('n');if(!S&&(!n||!n.value)&&location.search!=='?'+'u'+VER){location.replace(location.pathname+'?u'+VER);return}
   if(S&&S.role==='staff'&&!document.getElementById('upd')){var b=document.createElement('button');b.id='upd';b.textContent='Update ready. Tap to load it';b.onclick=function(){location.replace(location.pathname+'?u'+VER)};document.body.appendChild(b)}}

@@ -253,7 +253,7 @@ function readRows(db) {
   return rows;
 }
 // ---- Yud Shevat Mivtza 5787. Its own data (tabs mivtza and mivweek), next to the regular grades and never part of them.
-var MV = { start: '2026-12-28', end: '2027-01-15', score: 80, test: 80, read: 75, marks: 3, weeks: [
+var MV = { start: '2026-12-28', end: '2027-01-15', score: 80, test: 80, read: 75, marks: 4, weeks: [
   { id: '1', start: '2026-12-28', end: '2027-01-01', heb: 'י״ח - כ״ב טבת' }, { id: '2', start: '2027-01-03', end: '2027-01-08', heb: 'כ״ד - כ״ט טבת' }, { id: '3', start: '2027-01-10', end: '2027-01-15', heb: 'ב׳ - ז׳ שבט' }] };
 var MPARTS = [['on', 10], ['ritz', 15], ['has', 20], ['inn', 20], ['hach', 10], ['miss', 25]];
 function inMiv(d) { return d >= MV.start && d <= MV.end; }
@@ -296,12 +296,19 @@ function mivRead(db, name, w, row, now, staff) {      // reading test of these w
     return t.date === now.date ? { wait: 1 } : { none: 1 };
   }).filter(Boolean);
 }
+// Shiur conduct marks: kept day by day, and a week is their total. A number typed in for the week comes first.
+function mivMarks(db, name, w, row) {
+  if (row && row.mk !== null && row.mk !== undefined) return row.mk;
+  var L = (db.conduct || []).filter(function (c) { return c.name === name && c.date >= w.start && c.date <= w.end && c.n !== null; });
+  return L.length ? L.reduce(function (t, c) { return t + c.n; }, 0) : null;
+}
 function mivSpan(db, name, W, now, staff) {
   var a = W[0].start, z = W[W.length - 1].end, D = mivDays(db, name, a, z, now), s = D.days.filter(function (x) { return x.score !== null; }).map(function (x) { return x.score; });
   var sum = s.reduce(function (x, y) { return x + y; }, 0), av = rnd(avg(s)), rows = W.map(function (w) { return find(db.mivweek, 'id', w.id + '|' + name); }), R = [];
   W.forEach(function (w, i) { R = R.concat(mivRead(db, name, w, rows[i], now, staff)); });
   var col = function (k) { var v = avg(rows.map(function (r) { return r ? r[k] : null; })); return v === null ? null : Math.round(v * 10) / 10; };
-  var rd = rnd(avg(R.map(function (x) { return x.v === undefined ? null : x.v; }))), gt = col('gt'), mk = col('mk');
+  var rd = rnd(avg(R.map(function (x) { return x.v === undefined ? null : x.v; }))), gt = col('gt'), mk = avg(W.map(function (w, i) { return mivMarks(db, name, w, rows[i]); }));
+  if (mk !== null) mk = Math.round(mk * 10) / 10;
   var bad = R.some(function (x) { return x.none; }), wait = R.some(function (x) { return x.wait; });
   var G = [{ k: 'score', v: av, need: MV.score, ok: av === null ? null : av >= MV.score }, { k: 'test', v: gt, need: MV.test, ok: gt === null ? null : gt >= MV.test },
     { k: 'read', v: rd, need: MV.read, ok: bad ? false : rd !== null && rd < MV.read ? false : wait || rd === null ? null : true, wait: wait, none: bad }, { k: 'marks', v: mk, need: MV.marks, ok: mk === null ? null : mk <= MV.marks }];
@@ -313,7 +320,8 @@ function mivView(db, name, now, staff) {
   if (!b || skips(b, 'mivtza') || now.date < MV.start || now.date > '2027-01-24') return null;
   var w = mivWk(now.date), i = MV.weeks.indexOf(w), wk = mivSpan(db, name, [w], now, staff), all = mivSpan(db, name, MV.weeks, now, staff), d = mivDay(db, name, now.date, now);
   var past = all.days.filter(function (x) { return x.score !== null && x.date < now.date; }), last = past[past.length - 1];
-  return { week: Number(w.id), heb: w.heb, today: d.state === 'in' && d.score !== null ? d : null, last: last ? last.score : null, wk: wk, all: all,
+  var cm = (db.conduct || []).filter(function (c) { return c.name === name && c.date >= w.start && c.date <= now.date && c.n !== null; }).sort(function (x, y) { return x.date < y.date ? 1 : -1; })[0];
+  return { mark: cm ? { date: cm.date, n: cm.n } : null, week: Number(w.id), heb: w.heb, today: d.state === 'in' && d.score !== null ? d : null, last: last ? last.score : null, wk: wk, all: all,
     weeks: MV.weeks.slice(0, i + 1).map(function (x) { return { id: x.id, avg: x === w ? wk.avg : mivSpan(db, name, [x], now, staff).avg }; }) };
 }
 // Raffle: a good week in all four goals, with his marks in. Staff can let someone in himself.
@@ -322,7 +330,7 @@ function mivStaff(db, now) {
   var L = db.bochurim.filter(function (b) { return b.active && !skips(b, 'mivtza'); }), ds = classDays(db, MV.start, MV.end).filter(function (d) { return !sunday(d); });
   if (inMiv(now.date) && !sunday(now.date) && ds.indexOf(now.date) < 0) ds.push(now.date);
   return { days: ds, out: db.bochurim.filter(function (b) { return b.active && skips(b, 'mivtza'); }).map(function (b) { return b.name; }), bochurim: L.map(function (b) {
-    return { name: b.name, days: ds.map(function (d) { return mivDay(db, b.name, d, now); }), all: mivSpan(db, b.name, MV.weeks, now, true),
+    return { name: b.name, marks: ds.map(function (d) { var c = find(db.conduct || [], 'id', d + '|' + b.name); return c ? c.n : null; }), days: ds.map(function (d) { return mivDay(db, b.name, d, now); }), all: mivSpan(db, b.name, MV.weeks, now, true),
       weeks: MV.weeks.map(function (w) { var r = find(db.mivweek, 'id', w.id + '|' + b.name), g = mivSpan(db, b.name, [w], now, true); g.row = r ? { mk: r.mk, gt: r.gt, rd: r.rd, ok: r.ok } : {}; g.tickets = mivTickets(g, r); return g; }) };
   }) };
 }
@@ -343,6 +351,9 @@ function staffMiv(db, action, p, now, t) {      // returns true when it was one 
     if (p.k === 'zero') r.zero = v ? 'yes' : '';
     else { if (['on', 'ritz', 'hach', 'miss'].indexOf(p.k) < 0 || (v && !(p.k === 'miss' ? mivMissOk(v) : v === 'yes' || v === 'no'))) throw new Error('That isn\'t a choice.'); r['x' + p.k] = v === r[p.k] ? '' : v; }
     db.save('mivtza', r);
+  } else if (action === 'mivConduct') {
+    if (!t || !inMiv(p.date) || p.date > now.date) throw new Error('Pick a day of the Mivtza.');
+    db.save('conduct', { id: p.date + '|' + t.name, date: p.date, name: t.name, n: num(p.v, 50) });
   } else if (action === 'mivWeek') {
     if (!MV.weeks.some(function (w) { return w.id === String(p.week); })) throw new Error('Pick a week.');
     (t ? [t.name] : (p.names || []).filter(function (n) { return find(db.bochurim, 'name', n); })).forEach(function (n) {
@@ -465,11 +476,11 @@ function handle(db, who, action, p, now, sys) {
 // What the staff page needs to work everything out by itself. No passcodes: hash only says whether he has one.
 function pack(db) {
   return { bochurim: db.bochurim.map(function (b) { return { name: b.name, gemara: b.gemara, rashi: b.rashi, tosfos: b.tosfos, active: b.active, skip: b.skip || '', salt: '', hash: b.hash ? '1' : '' }; }),
-    checkins: db.checkins, days: db.days, absent: db.absent, periods: db.periods, tests: db.tests || [], readings: db.readings || [], mivtza: db.mivtza || [], mivweek: db.mivweek || [], settings: {} };
+    checkins: db.checkins, days: db.days, absent: db.absent, periods: db.periods, tests: db.tests || [], readings: db.readings || [], mivtza: db.mivtza || [], mivweek: db.mivweek || [], conduct: db.conduct || [], settings: {} };
 }
 function makeDb(data, onChange) {
-  var key = { bochurim: 'name', checkins: 'id', days: 'date', absent: 'id', periods: 'label', tests: 'id', readings: 'id', mivtza: 'id', mivweek: 'id' }, db = data;
-  db.tests = db.tests || []; db.readings = db.readings || []; db.mivtza = db.mivtza || []; db.mivweek = db.mivweek || [];
+  var key = { bochurim: 'name', checkins: 'id', days: 'date', absent: 'id', periods: 'label', tests: 'id', readings: 'id', mivtza: 'id', mivweek: 'id', conduct: 'id' }, db = data;
+  db.tests = db.tests || []; db.readings = db.readings || []; db.mivtza = db.mivtza || []; db.mivweek = db.mivweek || []; db.conduct = db.conduct || [];
   db.add = function (t, r) { db[t].push(r); onChange && onChange(t, 'add', r[key[t]], r); };
   db.save = function (t, r) {
     for (var i = 0; i < db[t].length; i++) if (db[t][i][key[t]] === r[key[t]]) { db[t][i] = r; onChange && onChange(t, 'set', r[key[t]], r); return; }
@@ -526,9 +537,10 @@ var COLS = {
   readings: ['id', 'date', 'name', 'done', 'again', 'answers', 'marks', 'ts'],
   mivtza: ['id', 'date', 'name', 'on', 'ritz', 'hach', 'miss', 'xon', 'xritz', 'xhach', 'xmiss', 'zero', 'ts'],
   mivweek: ['id', 'name', 'mk', 'gt', 'rd', 'ok'],
+  conduct: ['id', 'date', 'name', 'n'],
   settings: ['key', 'value']
 };
-var JSONS = { said: 1, answers: 1, questions: 1, paras: 1, words: 1, marks: 1 }, BOOLS = { gemara: 1, rashi: 1, tosfos: 1, active: 1, chazora: 1 }, NUMS = { out: 1, inn: 1, has: 1, right: 1, total: 1, mk: 1, gt: 1, rd: 1 };
+var JSONS = { said: 1, answers: 1, questions: 1, paras: 1, words: 1, marks: 1 }, BOOLS = { gemara: 1, rashi: 1, tosfos: 1, active: 1, chazora: 1 }, NUMS = { out: 1, inn: 1, has: 1, right: 1, total: 1, mk: 1, gt: 1, rd: 1, n: 1 };
 
 function sys_() {
   return {
@@ -582,13 +594,13 @@ function memGet_() {
     var all = cache.getAll(keys), str = '';
     for (var k = 0; k < n; k++) { if (all['d3_' + k] === undefined || all['d3_' + k] === null) return null; str += all['d3_' + k]; }
     var d = JSON.parse(str);
-    return d.mivtza && Date.now() - d.at < 60000 ? d : null;
+    return d.conduct && Date.now() - d.at < 60000 ? d : null;
   } catch (e) { return null; }
 }
 function memPut_(d) {
   var cache = CacheService.getScriptCache();
   try {
-    var str = JSON.stringify({ bochurim: d.bochurim, checkins: d.checkins, days: d.days, absent: d.absent, periods: d.periods, tests: d.tests, readings: d.readings, mivtza: d.mivtza, mivweek: d.mivweek, settings: d.settings, at: d.at || Date.now() }), o = {}, n = 0;
+    var str = JSON.stringify({ bochurim: d.bochurim, checkins: d.checkins, days: d.days, absent: d.absent, periods: d.periods, tests: d.tests, readings: d.readings, mivtza: d.mivtza, mivweek: d.mivweek, conduct: d.conduct, settings: d.settings, at: d.at || Date.now() }), o = {}, n = 0;
     for (var i = 0; i < str.length; i += 30000) o['d3_' + n++] = str.slice(i, i + 30000);
     cache.remove('d3n'); cache.putAll(o, 600); cache.put('d3n', String(n), 600);
   } catch (e) { cache.remove('d3n'); }
