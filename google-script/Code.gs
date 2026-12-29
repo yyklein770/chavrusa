@@ -38,14 +38,22 @@ function classDays(db, from, to) {
 }
 
 // Same math as the Summary tab: Outside 25%, Inside 25%, Hasmoda 50%, then -10 per missed log.
+// Chazora Inside can be taken off for one bochur. It then leaves the whole two weeks it was taken off in, and older grades stay as they were.
+function noInside(db, name, p, today) {
+  if (!skips(find(db.bochurim, 'name', name), 'inside')) return false;
+  if (today <= p.end) return today >= p.start;
+  var last = db.checkins.filter(function (c) { return c.name === name && c.date >= p.start && c.date <= p.end && c.out !== null; }).sort(function (a, b) { return a.date < b.date ? -1 : 1; }).pop();
+  return !!last && last.inn === null;
+}
 function stats(db, name, p, today) {
   var days = classDays(db, p.start, p.end);
   var mine = db.checkins.filter(function (c) { return c.name === name && c.date >= p.start && c.date <= p.end; });
   var logged = {}, away = {};
+  var off = noInside(db, name, p, today);
   mine.forEach(function (c) { logged[c.date] = 1; });
   db.absent.forEach(function (a) { if (a.name === name) away[a.date] = 1; });
   var pct = function (k, max) { var v = avg(mine.map(function (c) { return c[k]; })); return v === null ? null : v / max * 100; };
-  var out = pct('out', 5), inn = pct('inn', 5), has = pct('has', 10);
+  var out = pct('out', 5), inn = off ? null : pct('inn', 5), has = pct('has', 10);
   var hach = avg(mine.filter(function (c) { return c.total > 0; }).map(function (c) { return c.right / c.total * 100; }));
   var w = 0, sum = 0;
   [[out, 1], [inn, 1], [has, 2]].forEach(function (x) { if (x[0] !== null) { w += x[1]; sum += x[0] * x[1]; } });
@@ -57,7 +65,7 @@ function stats(db, name, p, today) {
   return { label: p.label, start: p.start, end: p.end, out: rnd(out), inn: rnd(inn), has: rnd(has), hach: rnd(hach),
     grade: rnd(grade), pts: K.map(function (x, i) { return { k: x[0], got: got[i], max: Math.round(100 * x[2] / w) }; }),
     share: grade === null ? null : [(has === null ? grade : has) / 2, (out === null ? grade : out) / 4, (inn === null ? grade : inn) / 4],
-    avgs: [avg(mine.map(function (c) { return c.out; })), avg(mine.map(function (c) { return c.inn; })), avg(mine.map(function (c) { return c.has; })), hach === null ? null : hach / 50], days: days.length, logged: Object.keys(logged).length, missed: missed, away: days.filter(function (d) { return !logged[d] && away[d]; }).length, cut: cut,
+    avgs: [avg(mine.map(function (c) { return c.out; })), off ? null : avg(mine.map(function (c) { return c.inn; })), avg(mine.map(function (c) { return c.has; })), hach === null ? null : hach / 50], days: days.length, logged: Object.keys(logged).length, missed: missed, away: days.filter(function (d) { return !logged[d] && away[d]; }).length, cut: cut,
     final: grade === null ? null : Math.round(Math.max(0, grade - cut)),
     hasFinal: has === null ? null : Math.round(Math.max(0, has - cut)) };
 }
@@ -67,9 +75,10 @@ function stats(db, name, p, today) {
 function sunday(d) { return new Date(d + 'T12:00:00Z').getUTCDay() === 0; }
 function dayStrip(db, name, p, now) {
   if (!p) return [];
+  var off = noInside(db, name, p, now.date);
   return classDays(db, p.start, p.end).map(function (d) {
     var c = db.checkins.filter(function (x) { return x.name === name && x.date === d; }).pop();
-    return { date: d, id: c ? c.id : null, edited: !!(c && c.said), by: c && c.by || '', has: c ? c.has : null, out: c ? c.out : null, inn: c ? c.inn : null, right: c ? c.right : null, total: c ? c.total : null, state: c ? 'in' : db.absent.some(function (a) { return a.name === name && a.date === d; }) ? 'away' : d === now.date ? 'open' : 'missed' };
+    return { date: d, id: c ? c.id : null, edited: !!(c && c.said), by: c && c.by || '', has: c ? c.has : null, out: c ? c.out : null, inn: c && !off ? c.inn : null, right: c ? c.right : null, total: c ? c.total : null, state: c ? 'in' : db.absent.some(function (a) { return a.name === name && a.date === d; }) ? 'away' : d === now.date ? 'open' : 'missed' };
   });
 }
 
@@ -103,16 +112,16 @@ function bochurView(db, name, now) {
   var entry = db.checkins.filter(function (c) { return c.name === name && c.date === now.date; }).pop() || null;
   var today = { date: now.date, open: !!day && !sunday(now.date), sunday: sunday(now.date), entry: entry, away: db.absent.some(function (a) { return a.name === name && a.date === now.date; }) };
   if (day) {
-    today.chazora = !!day.chazora && !skips(b, 'chazora');
+    today.chazora = !!day.chazora && !skips(b, 'chazora'); today.noInn = skips(b, 'inside');
     // The right answers never leave the server. After he submits he gets only his score, since others may not have taken it yet.
     today.questions = entry ? [] : myQuestions(day, b).map(function (q) { return { i: q.i, part: q.part, q: q.q, options: q.options }; });
   }
   today.miv = mivAsks(b, now.date); today.notes = mivNotes(db, now.date); today.due = mivDue(db, b, now.date);
-  if (entry) today.entry = { date: entry.date, out: entry.out, inn: entry.inn, has: entry.has, right: entry.right, total: entry.total, edited: !!entry.said };
+  if (entry) today.entry = { date: entry.date, out: entry.out, inn: skips(b, 'inside') ? null : entry.inn, has: entry.has, right: entry.right, total: entry.total, edited: !!entry.said };
   var ps = db.periods.filter(function (p) { return p.start <= now.date; }).map(function (p) { return stats(db, name, p, now.date); })
     .filter(function (s) { return s.days; });
   if (entry && ps.length && ps[ps.length - 1].end >= now.date) {      // his two-week grade without today, next to the one with today
-    var cur = ps[ps.length - 1], was = stats({ checkins: db.checkins.filter(function (c) { return !(c.name === name && c.date === now.date); }), absent: db.absent }, name, cur, now.date);
+    var cur = ps[ps.length - 1], was = stats({ checkins: db.checkins.filter(function (c) { return !(c.name === name && c.date === now.date); }), absent: db.absent, bochurim: db.bochurim }, name, cur, now.date);
     if (was.final !== null) {
       var best = null, up = cur.final - was.final;
       cur.pts.forEach(function (x) { var o = was.pts.filter(function (y) { return y.k === x.k && y.max === x.max; })[0], d = o ? x.got - o.got : 0; if (d * up > 0 && (!best || Math.abs(d) > Math.abs(best.d))) best = { k: x.k, d: d }; });
@@ -151,10 +160,10 @@ function checkIn(db, b, p, now, by) {
   if (!day) throw new Error("Today's check-in isn't open yet.");
   if (db.checkins.some(function (c) { return c.name === b.name && c.date === now.date; })) throw new Error(by ? 'He already checked in today.' : 'You already checked in today.');
   if (!p.confirm) throw new Error('Please confirm that this is honest.');
-  var chz = day.chazora && !skips(b, 'chazora');
-  var e = { id: now.date + '|' + b.name, date: now.date, name: b.name, out: chz ? num(p.out, 5) : null, inn: chz ? num(p.inn, 5) : null,
+  var chz = day.chazora && !skips(b, 'chazora'), ins = chz && !skips(b, 'inside');
+  var e = { id: now.date + '|' + b.name, date: now.date, name: b.name, out: chz ? num(p.out, 5) : null, inn: ins ? num(p.inn, 5) : null,
     has: num(p.has, 10), answers: {}, note: String(p.note || '').slice(0, 500), ts: now.ts, by: by };
-  if (e.has === null || (chz && (e.out === null || e.inn === null))) throw new Error('Please answer every question.');
+  if (e.has === null || (chz && e.out === null) || (ins && e.inn === null)) throw new Error('Please answer every question.');
   myQuestions(day, b).forEach(function (q) {
     if (p.answers[q.i] === undefined) throw new Error('Please answer every question.');
     e.answers[q.i] = Number(p.answers[q.i]);
@@ -266,7 +275,7 @@ function mivStep(d) { var t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.getUTCD
 function mivDay(db, name, d, now) {
   var c = db.checkins.filter(function (x) { return x.name === name && x.date === d; }).pop() || null, r = find(db.mivtza, 'id', d + '|' + name);
   var out = { date: d, state: c ? 'in' : db.absent.some(function (a) { return a.name === name && a.date === d; }) ? 'away' : d === now.date ? 'open' : 'missed', zero: !!(r && r.zero), score: null, parts: [] };
-  var notes = mivNotes(db, d), noInn = skips(find(db.bochurim, 'name', name), 'mivinn');      // for some, Chazora Inside isn't part of the Mivtza
+  var notes = mivNotes(db, d), who = find(db.bochurim, 'name', name), noInn = skips(who, 'mivinn') || skips(who, 'inside');      // for some, Chazora Inside isn't part of the Mivtza
   MPARTS.forEach(function (p) {
     if ((p[0] === 'miss' && !notes) || (p[0] === 'inn' && noInn)) return;
     var k = p[0], v = k === 'has' || k === 'inn' ? (c ? c[k] : null) : mivVal(r, k), got = 0;
@@ -459,7 +468,7 @@ function handle(db, who, action, p, now, sys) {
     });
   } else if (action === 'parts') { PARTS.forEach(function (k) { t[k] = !!p[k]; });
     if (p.plan !== undefined) t.plan = p.plan === 'daf' ? 'daf' : '';
-    if (p.skip !== undefined) t.skip = ['chazora', 'hachona', 'mivtza', 'mivinn'].filter(function (k) { return String(p.skip).split(',').indexOf(k) >= 0; }).join(',');
+    if (p.skip !== undefined) t.skip = ['chazora', 'hachona', 'mivtza', 'mivinn', 'inside'].filter(function (k) { return String(p.skip).split(',').indexOf(k) >= 0; }).join(',');
     db.save('bochurim', t);
   } else if (action === 'dafRedo') { db.del('dafdone', t.name + '|' + p.id);
   } else if (action === 'password') {

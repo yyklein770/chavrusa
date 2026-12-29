@@ -171,14 +171,22 @@ function classDays(db, from, to) {
 }
 
 // Same math as the Summary tab: Outside 25%, Inside 25%, Hasmoda 50%, then -10 per missed log.
+// Chazora Inside can be taken off for one bochur. It then leaves the whole two weeks it was taken off in, and older grades stay as they were.
+function noInside(db, name, p, today) {
+  if (!skips(find(db.bochurim, 'name', name), 'inside')) return false;
+  if (today <= p.end) return today >= p.start;
+  var last = db.checkins.filter(function (c) { return c.name === name && c.date >= p.start && c.date <= p.end && c.out !== null; }).sort(function (a, b) { return a.date < b.date ? -1 : 1; }).pop();
+  return !!last && last.inn === null;
+}
 function stats(db, name, p, today) {
   var days = classDays(db, p.start, p.end);
   var mine = db.checkins.filter(function (c) { return c.name === name && c.date >= p.start && c.date <= p.end; });
   var logged = {}, away = {};
+  var off = noInside(db, name, p, today);
   mine.forEach(function (c) { logged[c.date] = 1; });
   db.absent.forEach(function (a) { if (a.name === name) away[a.date] = 1; });
   var pct = function (k, max) { var v = avg(mine.map(function (c) { return c[k]; })); return v === null ? null : v / max * 100; };
-  var out = pct('out', 5), inn = pct('inn', 5), has = pct('has', 10);
+  var out = pct('out', 5), inn = off ? null : pct('inn', 5), has = pct('has', 10);
   var hach = avg(mine.filter(function (c) { return c.total > 0; }).map(function (c) { return c.right / c.total * 100; }));
   var w = 0, sum = 0;
   [[out, 1], [inn, 1], [has, 2]].forEach(function (x) { if (x[0] !== null) { w += x[1]; sum += x[0] * x[1]; } });
@@ -190,7 +198,7 @@ function stats(db, name, p, today) {
   return { label: p.label, start: p.start, end: p.end, out: rnd(out), inn: rnd(inn), has: rnd(has), hach: rnd(hach),
     grade: rnd(grade), pts: K.map(function (x, i) { return { k: x[0], got: got[i], max: Math.round(100 * x[2] / w) }; }),
     share: grade === null ? null : [(has === null ? grade : has) / 2, (out === null ? grade : out) / 4, (inn === null ? grade : inn) / 4],
-    avgs: [avg(mine.map(function (c) { return c.out; })), avg(mine.map(function (c) { return c.inn; })), avg(mine.map(function (c) { return c.has; })), hach === null ? null : hach / 50], days: days.length, logged: Object.keys(logged).length, missed: missed, away: days.filter(function (d) { return !logged[d] && away[d]; }).length, cut: cut,
+    avgs: [avg(mine.map(function (c) { return c.out; })), off ? null : avg(mine.map(function (c) { return c.inn; })), avg(mine.map(function (c) { return c.has; })), hach === null ? null : hach / 50], days: days.length, logged: Object.keys(logged).length, missed: missed, away: days.filter(function (d) { return !logged[d] && away[d]; }).length, cut: cut,
     final: grade === null ? null : Math.round(Math.max(0, grade - cut)),
     hasFinal: has === null ? null : Math.round(Math.max(0, has - cut)) };
 }
@@ -200,9 +208,10 @@ function stats(db, name, p, today) {
 function sunday(d) { return new Date(d + 'T12:00:00Z').getUTCDay() === 0; }
 function dayStrip(db, name, p, now) {
   if (!p) return [];
+  var off = noInside(db, name, p, now.date);
   return classDays(db, p.start, p.end).map(function (d) {
     var c = db.checkins.filter(function (x) { return x.name === name && x.date === d; }).pop();
-    return { date: d, id: c ? c.id : null, edited: !!(c && c.said), by: c && c.by || '', has: c ? c.has : null, out: c ? c.out : null, inn: c ? c.inn : null, right: c ? c.right : null, total: c ? c.total : null, state: c ? 'in' : db.absent.some(function (a) { return a.name === name && a.date === d; }) ? 'away' : d === now.date ? 'open' : 'missed' };
+    return { date: d, id: c ? c.id : null, edited: !!(c && c.said), by: c && c.by || '', has: c ? c.has : null, out: c ? c.out : null, inn: c && !off ? c.inn : null, right: c ? c.right : null, total: c ? c.total : null, state: c ? 'in' : db.absent.some(function (a) { return a.name === name && a.date === d; }) ? 'away' : d === now.date ? 'open' : 'missed' };
   });
 }
 
@@ -236,16 +245,16 @@ function bochurView(db, name, now) {
   var entry = db.checkins.filter(function (c) { return c.name === name && c.date === now.date; }).pop() || null;
   var today = { date: now.date, open: !!day && !sunday(now.date), sunday: sunday(now.date), entry: entry, away: db.absent.some(function (a) { return a.name === name && a.date === now.date; }) };
   if (day) {
-    today.chazora = !!day.chazora && !skips(b, 'chazora');
+    today.chazora = !!day.chazora && !skips(b, 'chazora'); today.noInn = skips(b, 'inside');
     // The right answers never leave the server. After he submits he gets only his score, since others may not have taken it yet.
     today.questions = entry ? [] : myQuestions(day, b).map(function (q) { return { i: q.i, part: q.part, q: q.q, options: q.options }; });
   }
   today.miv = mivAsks(b, now.date); today.notes = mivNotes(db, now.date); today.due = mivDue(db, b, now.date);
-  if (entry) today.entry = { date: entry.date, out: entry.out, inn: entry.inn, has: entry.has, right: entry.right, total: entry.total, edited: !!entry.said };
+  if (entry) today.entry = { date: entry.date, out: entry.out, inn: skips(b, 'inside') ? null : entry.inn, has: entry.has, right: entry.right, total: entry.total, edited: !!entry.said };
   var ps = db.periods.filter(function (p) { return p.start <= now.date; }).map(function (p) { return stats(db, name, p, now.date); })
     .filter(function (s) { return s.days; });
   if (entry && ps.length && ps[ps.length - 1].end >= now.date) {      // his two-week grade without today, next to the one with today
-    var cur = ps[ps.length - 1], was = stats({ checkins: db.checkins.filter(function (c) { return !(c.name === name && c.date === now.date); }), absent: db.absent }, name, cur, now.date);
+    var cur = ps[ps.length - 1], was = stats({ checkins: db.checkins.filter(function (c) { return !(c.name === name && c.date === now.date); }), absent: db.absent, bochurim: db.bochurim }, name, cur, now.date);
     if (was.final !== null) {
       var best = null, up = cur.final - was.final;
       cur.pts.forEach(function (x) { var o = was.pts.filter(function (y) { return y.k === x.k && y.max === x.max; })[0], d = o ? x.got - o.got : 0; if (d * up > 0 && (!best || Math.abs(d) > Math.abs(best.d))) best = { k: x.k, d: d }; });
@@ -284,10 +293,10 @@ function checkIn(db, b, p, now, by) {
   if (!day) throw new Error("Today's check-in isn't open yet.");
   if (db.checkins.some(function (c) { return c.name === b.name && c.date === now.date; })) throw new Error(by ? 'He already checked in today.' : 'You already checked in today.');
   if (!p.confirm) throw new Error('Please confirm that this is honest.');
-  var chz = day.chazora && !skips(b, 'chazora');
-  var e = { id: now.date + '|' + b.name, date: now.date, name: b.name, out: chz ? num(p.out, 5) : null, inn: chz ? num(p.inn, 5) : null,
+  var chz = day.chazora && !skips(b, 'chazora'), ins = chz && !skips(b, 'inside');
+  var e = { id: now.date + '|' + b.name, date: now.date, name: b.name, out: chz ? num(p.out, 5) : null, inn: ins ? num(p.inn, 5) : null,
     has: num(p.has, 10), answers: {}, note: String(p.note || '').slice(0, 500), ts: now.ts, by: by };
-  if (e.has === null || (chz && (e.out === null || e.inn === null))) throw new Error('Please answer every question.');
+  if (e.has === null || (chz && e.out === null) || (ins && e.inn === null)) throw new Error('Please answer every question.');
   myQuestions(day, b).forEach(function (q) {
     if (p.answers[q.i] === undefined) throw new Error('Please answer every question.');
     e.answers[q.i] = Number(p.answers[q.i]);
@@ -399,7 +408,7 @@ function mivStep(d) { var t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.getUTCD
 function mivDay(db, name, d, now) {
   var c = db.checkins.filter(function (x) { return x.name === name && x.date === d; }).pop() || null, r = find(db.mivtza, 'id', d + '|' + name);
   var out = { date: d, state: c ? 'in' : db.absent.some(function (a) { return a.name === name && a.date === d; }) ? 'away' : d === now.date ? 'open' : 'missed', zero: !!(r && r.zero), score: null, parts: [] };
-  var notes = mivNotes(db, d), noInn = skips(find(db.bochurim, 'name', name), 'mivinn');      // for some, Chazora Inside isn't part of the Mivtza
+  var notes = mivNotes(db, d), who = find(db.bochurim, 'name', name), noInn = skips(who, 'mivinn') || skips(who, 'inside');      // for some, Chazora Inside isn't part of the Mivtza
   MPARTS.forEach(function (p) {
     if ((p[0] === 'miss' && !notes) || (p[0] === 'inn' && noInn)) return;
     var k = p[0], v = k === 'has' || k === 'inn' ? (c ? c[k] : null) : mivVal(r, k), got = 0;
@@ -592,7 +601,7 @@ function handle(db, who, action, p, now, sys) {
     });
   } else if (action === 'parts') { PARTS.forEach(function (k) { t[k] = !!p[k]; });
     if (p.plan !== undefined) t.plan = p.plan === 'daf' ? 'daf' : '';
-    if (p.skip !== undefined) t.skip = ['chazora', 'hachona', 'mivtza', 'mivinn'].filter(function (k) { return String(p.skip).split(',').indexOf(k) >= 0; }).join(',');
+    if (p.skip !== undefined) t.skip = ['chazora', 'hachona', 'mivtza', 'mivinn', 'inside'].filter(function (k) { return String(p.skip).split(',').indexOf(k) >= 0; }).join(',');
     db.save('bochurim', t);
   } else if (action === 'dafRedo') { db.del('dafdone', t.name + '|' + p.id);
   } else if (action === 'password') {
@@ -775,7 +784,7 @@ function mix(a,key){var x=2166136261,b=a.map(function(v,i){return{v:v,i:i}});for
   function rnd(){x=x+0x6D2B79F5|0;var t=Math.imul(x^x>>>15,1|x);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}
   for(var i=b.length-1;i>0;i--){var j=Math.floor(rnd()*(i+1)),y=b[i];b[i]=b[j];b[j]=y}return b}
 function quiz(){var t=S.today,k=S.name+'|'+t.date;return mix(t.questions,k+'|q').map(function(x){return x.v})}
-function need(){var t=S.today;return(t.chazora?['out','inn']:[]).concat(['has']).map(function(k){return{id:'q-'+k,ok:F[k]!==undefined}}).concat(quiz().map(function(q){return{id:'q-h'+q.i,ok:F.answers[q.i]!==undefined}})).concat(t.miv?['on','ritz','hach'].concat(t.notes?['miss']:[]).map(function(k){return{id:'m-'+k,ok:!!(F.miv&&F.miv[k])}}):[])}
+function need(){var t=S.today;return(t.chazora?(t.noInn?['out']:['out','inn']):[]).concat(['has']).map(function(k){return{id:'q-'+k,ok:F[k]!==undefined}}).concat(quiz().map(function(q){return{id:'q-h'+q.i,ok:F.answers[q.i]!==undefined}})).concat(t.miv?['on','ritz','hach'].concat(t.notes?['miss']:[]).map(function(k){return{id:'m-'+k,ok:!!(F.miv&&F.miv[k])}}):[])}
 function left(){return need().filter(function(x){return!x.ok})}
 function changed(){F.confirm=false;prog()}   // changing an answer means he has to confirm again
 function prog(){var e=document.getElementById('prog');if(!e)return;var n=need(),l=left().length,d=n.length-l;e.innerHTML=(l?d+' of '+n.length+' answered':'All answered')+'<i><b style="width:'+d/n.length*100+'%"></b></i>';
@@ -794,8 +803,8 @@ function scale(k,title,help,max,a,b){var o='';for(var i=0;i<=max;i++)o+='<button
   return '<div class="card" id="q-'+k+'"><h2>'+title+'</h2>'+(S.today.miv&&(k==='has'||k==='inn'&&!hasSkip(S,'mivinn'))?'<div class="mdot"><i></i>Also counts for your Mivtza score</div>':'')+'<div class="say">'+help+'</div><div class="scale" role="group" aria-label="'+title+'" style="grid-template-columns:repeat('+(max>5?'var(--ten)':'6')+',1fr)">'+o+'</div><div class="ends"><span>0: '+a+'</span><span>'+max+': '+b+'</span></div></div>'}
 function pick(k,i,b){F[k]=i;[].forEach.call(b.parentNode.children,function(x){x.setAttribute('aria-pressed',x===b)});changed()}
 function checkin(t){F.answers=F.answers||{};
-  return '<div class="prog" id="prog"></div>'+(t.chazora?scale('out','Chazora: Outside','Everything we learned yesterday<small>Gemara, Rashi, Tosfos, Meforshim and Background</small>',5,'none of it','all of it')+
-  scale('inn','Chazora: Inside','Everything we learned yesterday<small>Reading from the Gemara, Rashi and Tosfos you\'re responsible for</small>',5,'none of it','all of it'):'')+
+  return '<div class="prog" id="prog"></div>'+(t.chazora?scale('out','Chazora: Outside','Everything we learned yesterday<small>Gemara, Rashi, Tosfos, Meforshim and Background</small>',5,'none of it','all of it')+(t.noInn?'':
+  scale('inn','Chazora: Inside','Everything we learned yesterday<small>Reading from the Gemara, Rashi and Tosfos you\'re responsible for</small>',5,'none of it','all of it')):'')+
   scale('has','Hasmoda','How much of Chavrusa time did you learn?',10,'not at all','all the time')+
   (t.questions.length?'<div class="card"><h2>Hachona</h2>'+quiz().map(function(q,n){return'<fieldset class="hq" id="q-h'+q.i+'"><legend dir="auto" class="qt"><b>'+(n+1)+'.</b> '+fmt(q.q)+'</legend>'+mix(q.options,S.name+'|'+t.date+'|'+q.i).map(function(z){var o=z.v,i=z.i;return'<label class="opt"><input type="radio" name="q'+q.i+'" onchange="F.answers['+q.i+']='+i+';changed()"'+(F.answers[q.i]===i?' checked':'')+'><span dir="auto">'+fmt(o)+'</span></label>'}).join('')+'</fieldset>'}).join('')+'</div>':'')+
   '<div class="card"><label class="f"><span>Note (only if needed)</span><input dir="auto" value="'+h(F.note)+'" oninput="F.note=this.value" placeholder="For example, if you were excused"></label></div>'+(t.miv?mivForm():'')+'<p id="err" class="err" role="alert"></p><button class="go wide" id="sub" onclick="send(this)">Submit</button><dialog id="vow" aria-labelledby="vt" onclose="clearInterval(vt)"><div class="vin"><p id="vt">I confirm that I completed this Chavrusa <span style="white-space:nowrap">Check-In</span> honestly and to the best of my knowledge.</p>'+(t.miv?'<p style="margin:0;font-size:17px;line-height:1.4;color:#c9f0d4">This runs on trust. If something isn\'t true, the whole Mivtza day is a 0.</p>':'')+'<div class="vw" aria-live="polite"></div><label class="vyes"><input type="checkbox" onchange="F.confirm=this.checked;document.querySelector(\'#vow .go\').disabled=!this.checked"><span>Yes</span></label><p class="err" role="alert"></p><button class="go wide" disabled onclick="vowSend(this)">Confirm and submit</button><button class="plain" onclick="document.getElementById(\'vow\').close()">Go back</button></div></dialog>'}
@@ -806,7 +815,7 @@ function result(t){var e=t.entry,P=[['has',10,2],['out',5,1],['inn',5,1]].filter
   P.map(function(x){return'<div class="p"><div class="pl"><b>'+nm(x[0])+'</b><span><strong>'+e[x[0]]+'</strong> of '+x[1]+'</span></div><div class="track"><i style="width:'+e[x[0]]/x[1]*100+'%"></i></div></div>'}).join('')+'</div></div></div>'+(e.edited?'<p class="mut" style="margin:-2px 4px 12px">Rabbi Klein changed today\'s scores.</p>':'')+(t.moved?'<div class="card mvc">'+moved(t.moved)+'</div>':'')}
 function sel(id,name,v,max,none){var o=none?'<option value=""'+(v==null?' selected':'')+'>Not asked</option>':'';for(var i=0;i<=max;i++)o+='<option'+(v===i?' selected':'')+'>'+i+'</option>';return'<label class="f"><span>'+name+'</span><select id="'+id+'">'+o+'</select></label>'}
 function edit(id,date){var e=V.entries.filter(function(x){return id?x.id===id:x.date===date}).pop(),was=e&&V.said[e.id],away=V.strip.some(function(x){return x.date===date&&x.state==='away'}),D=document.getElementById('ed')||document.body.appendChild(Object.assign(document.createElement('dialog'),{id:'ed'}));
-  D.innerHTML='<div class="card" style="margin:0"><h2>'+h(flip(detail))+'</h2><p class="mut" style="margin:0 0 14px">'+dt(date,1)+(e?'':away?'. Marked away':'. He didn\'t log')+'</p>'+(was&&!was.none?'<p class="guide2">He wrote: Hasmoda '+was.has+(was.out==null?'':', Outside '+was.out+', Inside '+was.inn)+(e.total?', Hachona '+was.right+' of '+e.total:'')+'</p>':'')+
+  D.innerHTML='<div class="card" style="margin:0"><h2>'+h(flip(detail))+'</h2><p class="mut" style="margin:0 0 14px">'+dt(date,1)+(e?'':away?'. Marked away':'. He didn\'t log')+'</p>'+(was&&!was.none?'<p class="guide2">He wrote: Hasmoda '+was.has+(was.out==null?'':', Outside '+was.out+(was.inn==null?'':', Inside '+was.inn))+(e.total?', Hachona '+was.right+' of '+e.total:'')+'</p>':'')+
     '<div class="eg">'+sel('e1','Hasmoda',e?e.has:0,10)+sel('e2','Outside',e?e.out:null,5,1)+sel('e3','Inside',e?e.inn:null,5,1)+(e&&e.total?sel('e4','Hachona',e.right,e.total):'')+'</div><p class="err" role="alert"></p>'+
     '<button class="go wide" onclick="saveEd(\'edit\',this)">'+(e?'Save the change':'Add a grade for this day')+'</button>'+(was?'<button class="wide" style="margin-top:8px" onclick="saveEd(\'unedit\',this)">'+(was.none?'Remove this grade':'Put back what he wrote')+'</button>':'')+(e?'':'<button class="wide" style="margin-top:8px" onclick="saveEd(\'away\',this)">'+(away?'He wasn\'t away':'He was away. Don\'t count it')+'</button>')+'<button class="plain wide" onclick="document.getElementById(\'ed\').close()">Cancel</button></div>';
   D.dataset.id=e?e.id:'';D.dataset.date=date;D.showModal()}
@@ -907,7 +916,7 @@ function mivForm(){F.miv=F.miv||{};var m=F.miv,b=function(k,v){return'<button ty
   for(var i=0;i<=12;i++)o+=mb(String(i),i===12?'12+':i);
   return'<section class="card miv"><div class="mh"><h2>Yud Shevat Mivtza</h2><span lang="he" dir="rtl">מבצע יו״ד שבט</span></div>'+
   '<div class="trust"><b>This runs completely on trust.</b><p>Mark only what\'s true. An honest ✗ costs you a few points. If something you mark isn\'t true, <strong>the whole day is a 0</strong>.</p></div>'+
-  '<p class="mnote">These are the extra questions for the Mivtza.'+(S.today.chazora&&!hasSkip(S,'mivinn')?' Your <b>Chazora Inside</b> and <b>Hasmoda</b> from above count too.':' Your <b>Hasmoda</b> from above counts too.')+'</p>'+
+  '<p class="mnote">These are the extra questions for the Mivtza.'+(S.today.chazora&&!S.today.noInn&&!hasSkip(S,'mivinn')?' Your <b>Chazora Inside</b> and <b>Hasmoda</b> from above count too.':' Your <b>Hasmoda</b> from above counts too.')+'</p>'+
   MQ.map(function(q){return'<div class="mq" id="m-'+q[0]+'"><div><b>'+q[1]+'</b><small>'+q[2]+'</small></div><div class="yns" role="group" aria-label="'+q[1]+'">'+b(q[0],'yes')+b(q[0],'no')+'</div></div>'}).join('')+
   (S.today.notes?'<div class="mq nt" id="m-miss"><div><b>Notes: how many steps are you missing?</b><small>From the last shiur, including Background and Meforshim. Everything has to be filled in by the end of Chavrusa</small></div><div class="ms" role="group" aria-label="Missing steps">'+o+mb('none','I have no notes')+'</div></div>':'')+'</section>'}
 function mivLate(){return mivForm().replace('</section>','<label class="opt" style="margin-top:16px"><input type="checkbox" id="mlc"><span>I confirm that this is honest and true.</span></label><p id="err" class="err" role="alert" style="margin-top:10px"></p><button class="go rose wide" onclick="sendLate(this)">Submit the Mivtza part</button></section>')}
@@ -1069,7 +1078,7 @@ function nextWeeks(){var L=S.allPeriods.slice().sort(function(a,b){return a.end<
   return'<div class="card nw"><h2>Set up the next two weeks?</h2><p class="mut" style="margin:0 0 14px">'+(over?'The last two weeks ended '+dt(L.end)+'. Check-ins won\'t count toward a grade until you add these.':'These two weeks end '+dt(L.end)+'. Check the dates, then add.')+'</p><label class="f"><span>Name</span><input id="nl1" dir="auto" value="'+h((n?'Week '+(n+1)+'-'+(n+2):'')+(i>=0&&PAR[i+2]?', '+PAR[i+1]+', '+PAR[i+2]:''))+'"></label><div class="row"><label class="f grow"><span>From</span><input type="date" id="ns" value="'+plus(L.end,2)+'"></label><label class="f grow"><span>To</span><input type="date" id="ne" value="'+plus(L.end,14)+'"></label></div><button class="go wide" onclick="act(\'addPeriod\',{label:document.getElementById(\'nl1\').value,start:document.getElementById(\'ns\').value,end:document.getElementById(\'ne\').value},this)">Add these two weeks</button></div>'}
 // Where what he says and what he knows don't line up
 function odd(){var i=0;S.periods.forEach(function(p,k){if(p.start<=S.date&&p.end>=S.date)i=k});return S.bochurim.map(function(b){var w=[],n=0,e=b.entry,c=b.stats[i];
-    if(e&&e.total&&!e.right&&e.has>=9&&(e.out==null||e.out+e.inn>=8)){w.push('Today he gave himself '+e.has+' for Hasmoda'+(e.out==null?'':', '+e.out+' and '+e.inn+' for Chazora')+', and got 0 of '+e.total+' on Hachona');n+=50}
+    if(e&&e.total&&!e.right&&e.has>=9&&(e.out==null||(e.inn==null?e.out>=4:e.out+e.inn>=8))){w.push('Today he gave himself '+e.has+' for Hasmoda'+(e.out==null?'':', '+e.out+(e.inn==null?'':' and '+e.inn)+' for Chazora')+', and got 0 of '+e.total+' on Hachona');n+=50}
     if(c&&c.logged>=2&&c.grade>=80&&c.hach!=null&&c.hach<=50){w.push('These two weeks he gives himself '+c.grade+', and his Hachona is '+c.hach+'%');n+=c.grade-c.hach}
     return{b:b,w:w,n:n}}).filter(function(x){return x.w.length}).sort(function(x,y){return y.n-x.n}).slice(0,5)}
 function check(){var L=odd();return L.length?'<div class="card"><h2>Worth checking</h2><p class="mut" style="margin:0 0 6px">What he says and what he knows don\'t match. It isn\'t proof. Tap a name to see his days or change a grade.</p>'+L.map(function(x){return'<div class="who"><div><button class="plain" style="padding-bottom:0;min-height:36px" onclick="openB('+q(x.b.name)+')">'+h(flip(x.b.name))+'</button><div class="mut">'+x.w.join('.<br>')+'.</div></div></div>'}).join('')+'</div>':''}
@@ -1077,14 +1086,14 @@ function sunCard(){var t=S.tests.filter(function(x){return x.date===S.date})[0];
 function tToday(){if(sun(S.date))return nextWeeks()+sunCard();var B=S.bochurim,inn=B.filter(function(b){return b.entry}),no=B.filter(function(b){return!b.entry&&!b.away}),aw=B.filter(function(b){return b.away&&!b.entry}),d=dayOf(S.date);
   var ck=inn.filter(function(b){return b.entry.out!=null});
   return nextWeeks()+(d?'':'<div class="card"><h2>Today isn\'t open yet</h2><p class="mut">Bochurim can check in once you save the day.</p><button class="go" onclick="tab=\'day\';draw()">Set the day</button></div>')+
-  '<div class="card"><h2>'+inn.length+' of '+(B.length-aw.length)+' checked in</h2><div class="meter"><i style="width:'+inn.length/Math.max(1,B.length-aw.length)*100+'%"></i></div><div class="tiles">'+tile('Outside',mean(ck.map(function(b){return b.entry.out}))+' / 5')+tile('Inside',mean(ck.map(function(b){return b.entry.inn}))+' / 5')+tile('Hasmoda',mean(inn.map(function(b){return b.entry.has}))+' / 10')+'</div></div>'+
+  '<div class="card"><h2>'+inn.length+' of '+(B.length-aw.length)+' checked in</h2><div class="meter"><i style="width:'+inn.length/Math.max(1,B.length-aw.length)*100+'%"></i></div><div class="tiles">'+tile('Outside',mean(ck.map(function(b){return b.entry.out}))+' / 5')+tile('Inside',mean(ck.map(function(b){return b.entry.inn}).filter(function(x){return x!=null}))+' / 5')+tile('Hasmoda',mean(inn.map(function(b){return b.entry.has}))+' / 10')+'</div></div>'+
   '<p id="err" class="err" role="alert"></p>'+check()+
   (no.length?'<div class="card"><h2>Not in yet ('+no.length+')</h2>'+no.map(function(b){return who(b,'<button class="plain" onclick="act(\'away\',{date:S.date,name:'+q(b.name)+'},this)">Mark away</button>')}).join('')+'</div>':'')+
-  (inn.length?'<div class="card"><h2>In ('+inn.length+')</h2>'+inn.map(function(b){var e=b.entry;return who(b,'<span class="mut">'+(e.out!=null?e.out+' · '+e.inn+' · ':'')+e.has+(e.total?' · '+e.right+'/'+e.total:'')+(e.said?' · changed':e.by?' · by you':'')+'</span>',e.note)}).join('')+'</div>':'')+
+  (inn.length?'<div class="card"><h2>In ('+inn.length+')</h2>'+inn.map(function(b){var e=b.entry;return who(b,'<span class="mut">'+(e.out!=null?e.out+' · '+(e.inn==null?'':e.inn+' · '):'')+e.has+(e.total?' · '+e.right+'/'+e.total:'')+(e.said?' · changed':e.by?' · by you':'')+'</span>',e.note)}).join('')+'</div>':'')+
   (aw.length?'<div class="card"><h2>Away ('+aw.length+')</h2>'+aw.map(function(b){return who(b,'<button class="plain" onclick="act(\'away\',{date:S.date,name:'+q(b.name)+'},this)">Not away</button>')}).join('')+'</div>':'')+
   howAns()}
 function sumCard(){var B=S.bochurim,inn=B.filter(function(b){return b.entry}),aw=B.filter(function(b){return b.away&&!b.entry}).length,ck=inn.filter(function(b){return b.entry.out!=null}),n=Math.max(1,B.length-aw);
-  return'<div class="card"><h2>'+inn.length+' of '+(B.length-aw)+' checked in</h2><div class="meter"><i style="width:'+inn.length/n*100+'%"></i></div><div class="tiles t3">'+tile('Hasmoda',mean(inn.map(function(b){return b.entry.has})))+tile('Outside',mean(ck.map(function(b){return b.entry.out})))+tile('Inside',mean(ck.map(function(b){return b.entry.inn})))+'</div></div>'}
+  return'<div class="card"><h2>'+inn.length+' of '+(B.length-aw)+' checked in</h2><div class="meter"><i style="width:'+inn.length/n*100+'%"></i></div><div class="tiles t3">'+tile('Hasmoda',mean(inn.map(function(b){return b.entry.has})))+tile('Outside',mean(ck.map(function(b){return b.entry.out})))+tile('Inside',mean(ck.map(function(b){return b.entry.inn}).filter(function(x){return x!=null})))+'</div></div>'}
 function howAns(){var d=dayOf(S.date),inn=S.bochurim.filter(function(b){return b.entry});return (d&&inn.length&&d.questions.length?'<div class="card"><h2>How they answered</h2>'+d.questions.map(function(Q,i){var a=inn.filter(function(b){return b.entry.answers&&b.entry.answers[i]!==undefined});return'<div style="margin-bottom:16px"><div dir="auto" class="qt">'+fmt(Q.q)+'</div>'+Q.options.map(function(o,k){var n=a.filter(function(b){return b.entry.answers[i]===k}).length;return'<div class="ans '+(k===Q.correct?'ok':'')+'"><i style="width:'+n/Math.max(1,a.length)*100+'%"></i><span dir="auto">'+(k===Q.correct?'✓ ':'')+fmt(o)+'</span><b>'+n+'</b></div>'}).join('')+'</div>'}).join('')+'</div>':'')}
 function q(s){return h(JSON.stringify(s))}
 function who(b,right,note){return'<div class="who"><div><button class="plain" onclick="openB('+q(b.name)+')">'+h(b.name)+'</button>'+(note?'<div class="mut" dir="auto">'+h(note)+'</div>':'')+'</div>'+right+'</div>'}
@@ -1161,13 +1170,15 @@ function person(){var b=S.bochurim.filter(function(x){return x.name===detail})[0
   return band(h(flip(b.name)),'Logged '+V.entries.length+' check-ins this year','<button onclick="detail=null;draw()">Back</button>')+'<main class="wrap lift">'+mivCard(V)+respCard(b)+dafStaff(b)+dash(V)+acctCard(b)+'</main>'}
 function hasSkip(b,k){return(b.skip||'').split(',').indexOf(k)>=0}
 function setSkip(k){var b=S.bochurim.filter(function(x){return x.name===detail})[0],l=(b.skip||'').split(',').filter(Boolean),i=l.indexOf(k);if(i<0)l.push(k);else l.splice(i,1);act('parts',{name:b.name,gemara:b.gemara,rashi:b.rashi,tosfos:b.tosfos,skip:l.join(',')})}
-function respCard(b){return '<div class="card"><h2>His check-in asks for</h2><div class="seg" style="margin:10px 0 22px"><button aria-pressed="true" disabled style="opacity:1">Hasmoda</button>'+[['chazora','Chazora'],['hachona','Hachona'],['mivtza','Mivtza']].map(function(x){return'<button aria-pressed="'+!hasSkip(b,x[0])+'" onclick="setSkip(\''+x[0]+'\')">'+x[1]+'</button>'}).join('')+'</div>'+(hasSkip(b,'mivtza')?'':'<div style="margin-bottom:22px"><h2 style="margin-bottom:10px">Chazora Inside in his Mivtza score</h2><div class="seg"><button aria-pressed="'+!hasSkip(b,'mivinn')+'" onclick="if(hasSkip(S.bochurim.filter(function(x){return x.name===detail})[0],\'mivinn\'))setSkip(\'mivinn\')">Counts</button><button aria-pressed="'+hasSkip(b,'mivinn')+'" onclick="if(!hasSkip(S.bochurim.filter(function(x){return x.name===detail})[0],\'mivinn\'))setSkip(\'mivinn\')">Doesn\'t count</button></div></div>')+'<div><h2>Responsible for</h2><div class="mut" style="margin-bottom:10px">For his daily reading, once that\'s added.</div><div class="seg">'+['gemara','rashi','tosfos'].map(function(k){return'<button aria-pressed="'+b[k]+'" onclick="setPart(\''+k+'\')">'+LAB[k]+'</button>'}).join('')+'</div></div></div>'}
+function innOf(b){return hasSkip(b,'inside')?'inside':hasSkip(b,'mivinn')&&!hasSkip(b,'mivtza')?'mivinn':''}
+function setInn(k){var b=S.bochurim.filter(function(x){return x.name===detail})[0];if(innOf(b)===k)return;act('parts',{name:b.name,gemara:b.gemara,rashi:b.rashi,tosfos:b.tosfos,skip:(b.skip||'').split(',').filter(function(x){return x&&x!=='mivinn'&&x!=='inside'}).concat(k||[]).join(',')})}
+function respCard(b){return '<div class="card"><h2>His check-in asks for</h2><div class="seg" style="margin:10px 0 22px"><button aria-pressed="true" disabled style="opacity:1">Hasmoda</button>'+[['chazora','Chazora'],['hachona','Hachona'],['mivtza','Mivtza']].map(function(x){return'<button aria-pressed="'+!hasSkip(b,x[0])+'" onclick="setSkip(\''+x[0]+'\')">'+x[1]+'</button>'}).join('')+'</div>'+(hasSkip(b,'chazora')?'':'<div style="margin-bottom:22px"><h2 style="margin-bottom:10px">Chazora Inside</h2><div class="seg">'+[['','Counts'],['mivinn','Not in the Mivtza'],['inside','Off']].filter(function(x){return x[0]!=='mivinn'||!hasSkip(b,'mivtza')}).map(function(x){return'<button aria-pressed="'+(innOf(b)===x[0])+'" onclick="setInn(\''+x[0]+'\')">'+x[1]+'</button>'}).join('')+'</div></div>')+'<div><h2>Responsible for</h2><div class="mut" style="margin-bottom:10px">For his daily reading, once that\'s added.</div><div class="seg">'+['gemara','rashi','tosfos'].map(function(k){return'<button aria-pressed="'+b[k]+'" onclick="setPart(\''+k+'\')">'+LAB[k]+'</button>'}).join('')+'</div></div></div>'}
 function acctCard(b){return '<div class="card"><h2>His account</h2><p class="mut" style="margin:0 0 12px">'+(b.hasPw?'He has picked a passcode.':'He will pick a passcode the next time he signs in.')+'</p><p id="err" class="err" role="alert"></p>'+'<div class="row" style="margin-bottom:10px"><button class="go" onclick="openAs(\'see\')">See his screen</button>'+(V.today.open&&!V.today.entry&&!V.today.away?'<button onclick="openAs(\'fill\')">Check in for him</button>':'')+'</div>'+(b.hasPw?'<button onclick="act(\'clearPassword\',{name:detail},this)">Let him pick a new passcode</button> ':'')+(b.entry?'<button onclick="act(\'reopen\',{name:detail},this,function(s){S=s;openB(detail)})">Let him redo today</button> ':'')+
   '<button class="bad" onclick="if(this.dataset.s){act(\'remove\',{name:detail},this,function(s){S=s;detail=null;draw()})}else{this.dataset.s=1;this.textContent=\'Tap again to remove him\'}">Remove from class</button></div>'}
 function setPart(k){var b=S.bochurim.filter(function(x){return x.name===detail})[0],p={name:b.name,gemara:b.gemara,rashi:b.rashi,tosfos:b.tosfos};p[k]=!p[k];act('parts',p)}
 draw();getNames();
 // An open app checks for a newer version, and loads it when nobody is in the middle of something
-var VER='bad343b827',newer=false;
+var VER='ecc254be84',newer=false;
 function look(){if(window.PREVIEW||VER.indexOf('_')===0)return;fetch('version.json?'+Date.now(),{cache:'no-store'}).then(function(r){return r.json()}).then(function(v){if(v.v!==VER){newer=true;upd()}}).catch(function(){})}
 function upd(){if(!newer)return;var n=document.getElementById('n');if(!S&&(!n||!n.value)&&location.search!=='?'+'u'+VER){location.replace(location.pathname+'?u'+VER);return}
   if(S&&S.role==='staff'&&!document.getElementById('upd')){var b=document.createElement('button');b.id='upd';b.textContent='Update ready. Tap to load it';b.onclick=function(){location.replace(location.pathname+'?u'+VER)};document.body.appendChild(b)}}
