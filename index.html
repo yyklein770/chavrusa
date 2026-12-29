@@ -399,9 +399,9 @@ function mivStep(d) { var t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.getUTCD
 function mivDay(db, name, d, now) {
   var c = db.checkins.filter(function (x) { return x.name === name && x.date === d; }).pop() || null, r = find(db.mivtza, 'id', d + '|' + name);
   var out = { date: d, state: c ? 'in' : db.absent.some(function (a) { return a.name === name && a.date === d; }) ? 'away' : d === now.date ? 'open' : 'missed', zero: !!(r && r.zero), score: null, parts: [] };
-  var notes = mivNotes(db, d);
+  var notes = mivNotes(db, d), noInn = skips(find(db.bochurim, 'name', name), 'mivinn');      // for some, Chazora Inside isn't part of the Mivtza
   MPARTS.forEach(function (p) {
-    if (p[0] === 'miss' && !notes) return;
+    if ((p[0] === 'miss' && !notes) || (p[0] === 'inn' && noInn)) return;
     var k = p[0], v = k === 'has' || k === 'inn' ? (c ? c[k] : null) : mivVal(r, k), got = 0;
     if (c && v === null) return;      // not asked, like Chazora on Mondays
     if (k === 'has') got = v * 2; else if (k === 'inn') got = v * 4;
@@ -592,7 +592,7 @@ function handle(db, who, action, p, now, sys) {
     });
   } else if (action === 'parts') { PARTS.forEach(function (k) { t[k] = !!p[k]; });
     if (p.plan !== undefined) t.plan = p.plan === 'daf' ? 'daf' : '';
-    if (p.skip !== undefined) t.skip = ['chazora', 'hachona', 'mivtza'].filter(function (k) { return String(p.skip).split(',').indexOf(k) >= 0; }).join(',');
+    if (p.skip !== undefined) t.skip = ['chazora', 'hachona', 'mivtza', 'mivinn'].filter(function (k) { return String(p.skip).split(',').indexOf(k) >= 0; }).join(',');
     db.save('bochurim', t);
   } else if (action === 'dafRedo') { db.del('dafdone', t.name + '|' + p.id);
   } else if (action === 'password') {
@@ -791,7 +791,7 @@ function vow(){var d=document.getElementById('vow'),c=d.querySelector('input'),w
   vt=setInterval(function(){if(--n>0)return;clearInterval(vt);c.disabled=false;w.textContent='';d.classList.add('ready')},1000)}
 function vowSend(b){var e=document.querySelector('#vow .err');if(AS){try{S=peekRun('submit',F)}catch(x){e.textContent=x.message;return}document.getElementById('vow').close();F={};draw();goTop();return}b.disabled=true;e.textContent='';call('submit',F).then(function(r){S=r.state;F={};draw();goTop()}).catch(function(x){b.disabled=false;e.textContent=x.message})}
 function scale(k,title,help,max,a,b){var o='';for(var i=0;i<=max;i++)o+='<button type="button" aria-pressed="'+(F[k]===i)+'" onclick="pick(\''+k+'\','+i+',this)">'+i+'</button>';
-  return '<div class="card" id="q-'+k+'"><h2>'+title+'</h2>'+(S.today.miv&&(k==='inn'||k==='has')?'<div class="mdot"><i></i>Also counts for your Mivtza score</div>':'')+'<div class="say">'+help+'</div><div class="scale" role="group" aria-label="'+title+'" style="grid-template-columns:repeat('+(max>5?'var(--ten)':'6')+',1fr)">'+o+'</div><div class="ends"><span>0: '+a+'</span><span>'+max+': '+b+'</span></div></div>'}
+  return '<div class="card" id="q-'+k+'"><h2>'+title+'</h2>'+(S.today.miv&&(k==='has'||k==='inn'&&!hasSkip(S,'mivinn'))?'<div class="mdot"><i></i>Also counts for your Mivtza score</div>':'')+'<div class="say">'+help+'</div><div class="scale" role="group" aria-label="'+title+'" style="grid-template-columns:repeat('+(max>5?'var(--ten)':'6')+',1fr)">'+o+'</div><div class="ends"><span>0: '+a+'</span><span>'+max+': '+b+'</span></div></div>'}
 function pick(k,i,b){F[k]=i;[].forEach.call(b.parentNode.children,function(x){x.setAttribute('aria-pressed',x===b)});changed()}
 function checkin(t){F.answers=F.answers||{};
   return '<div class="prog" id="prog"></div>'+(t.chazora?scale('out','Chazora: Outside','Everything we learned yesterday<small>Gemara, Rashi, Tosfos, Meforshim and Background</small>',5,'none of it','all of it')+
@@ -907,7 +907,7 @@ function mivForm(){F.miv=F.miv||{};var m=F.miv,b=function(k,v){return'<button ty
   for(var i=0;i<=12;i++)o+=mb(String(i),i===12?'12+':i);
   return'<section class="card miv"><div class="mh"><h2>Yud Shevat Mivtza</h2><span lang="he" dir="rtl">מבצע יו״ד שבט</span></div>'+
   '<div class="trust"><b>This runs completely on trust.</b><p>Mark only what\'s true. An honest ✗ costs you a few points. If something you mark isn\'t true, <strong>the whole day is a 0</strong>.</p></div>'+
-  '<p class="mnote">These are the extra questions for the Mivtza.'+(S.today.chazora?' Your <b>Chazora Inside</b> and <b>Hasmoda</b> from above count too.':' Your <b>Hasmoda</b> from above counts too.')+'</p>'+
+  '<p class="mnote">These are the extra questions for the Mivtza.'+(S.today.chazora&&!hasSkip(S,'mivinn')?' Your <b>Chazora Inside</b> and <b>Hasmoda</b> from above count too.':' Your <b>Hasmoda</b> from above counts too.')+'</p>'+
   MQ.map(function(q){return'<div class="mq" id="m-'+q[0]+'"><div><b>'+q[1]+'</b><small>'+q[2]+'</small></div><div class="yns" role="group" aria-label="'+q[1]+'">'+b(q[0],'yes')+b(q[0],'no')+'</div></div>'}).join('')+
   (S.today.notes?'<div class="mq nt" id="m-miss"><div><b>Notes: how many steps are you missing?</b><small>From the last shiur, including Background and Meforshim. Everything has to be filled in by the end of Chavrusa</small></div><div class="ms" role="group" aria-label="Missing steps">'+o+mb('none','I have no notes')+'</div></div>':'')+'</section>'}
 function mivLate(){return mivForm().replace('</section>','<label class="opt" style="margin-top:16px"><input type="checkbox" id="mlc"><span>I confirm that this is honest and true.</span></label><p id="err" class="err" role="alert" style="margin-top:10px"></p><button class="go rose wide" onclick="sendLate(this)">Submit the Mivtza part</button></section>')}
@@ -1161,13 +1161,13 @@ function person(){var b=S.bochurim.filter(function(x){return x.name===detail})[0
   return band(h(flip(b.name)),'Logged '+V.entries.length+' check-ins this year','<button onclick="detail=null;draw()">Back</button>')+'<main class="wrap lift">'+mivCard(V)+respCard(b)+dafStaff(b)+dash(V)+acctCard(b)+'</main>'}
 function hasSkip(b,k){return(b.skip||'').split(',').indexOf(k)>=0}
 function setSkip(k){var b=S.bochurim.filter(function(x){return x.name===detail})[0],l=(b.skip||'').split(',').filter(Boolean),i=l.indexOf(k);if(i<0)l.push(k);else l.splice(i,1);act('parts',{name:b.name,gemara:b.gemara,rashi:b.rashi,tosfos:b.tosfos,skip:l.join(',')})}
-function respCard(b){return '<div class="card"><h2>His check-in asks for</h2><div class="seg" style="margin:10px 0 22px"><button aria-pressed="true" disabled style="opacity:1">Hasmoda</button>'+[['chazora','Chazora'],['hachona','Hachona'],['mivtza','Mivtza']].map(function(x){return'<button aria-pressed="'+!hasSkip(b,x[0])+'" onclick="setSkip(\''+x[0]+'\')">'+x[1]+'</button>'}).join('')+'</div><div><h2>Responsible for</h2><div class="mut" style="margin-bottom:10px">For his daily reading, once that\'s added.</div><div class="seg">'+['gemara','rashi','tosfos'].map(function(k){return'<button aria-pressed="'+b[k]+'" onclick="setPart(\''+k+'\')">'+LAB[k]+'</button>'}).join('')+'</div></div></div>'}
+function respCard(b){return '<div class="card"><h2>His check-in asks for</h2><div class="seg" style="margin:10px 0 22px"><button aria-pressed="true" disabled style="opacity:1">Hasmoda</button>'+[['chazora','Chazora'],['hachona','Hachona'],['mivtza','Mivtza']].map(function(x){return'<button aria-pressed="'+!hasSkip(b,x[0])+'" onclick="setSkip(\''+x[0]+'\')">'+x[1]+'</button>'}).join('')+'</div>'+(hasSkip(b,'mivtza')?'':'<div style="margin-bottom:22px"><h2 style="margin-bottom:10px">Chazora Inside in his Mivtza score</h2><div class="seg"><button aria-pressed="'+!hasSkip(b,'mivinn')+'" onclick="if(hasSkip(S.bochurim.filter(function(x){return x.name===detail})[0],\'mivinn\'))setSkip(\'mivinn\')">Counts</button><button aria-pressed="'+hasSkip(b,'mivinn')+'" onclick="if(!hasSkip(S.bochurim.filter(function(x){return x.name===detail})[0],\'mivinn\'))setSkip(\'mivinn\')">Doesn\'t count</button></div></div>')+'<div><h2>Responsible for</h2><div class="mut" style="margin-bottom:10px">For his daily reading, once that\'s added.</div><div class="seg">'+['gemara','rashi','tosfos'].map(function(k){return'<button aria-pressed="'+b[k]+'" onclick="setPart(\''+k+'\')">'+LAB[k]+'</button>'}).join('')+'</div></div></div>'}
 function acctCard(b){return '<div class="card"><h2>His account</h2><p class="mut" style="margin:0 0 12px">'+(b.hasPw?'He has picked a passcode.':'He will pick a passcode the next time he signs in.')+'</p><p id="err" class="err" role="alert"></p>'+'<div class="row" style="margin-bottom:10px"><button class="go" onclick="openAs(\'see\')">See his screen</button>'+(V.today.open&&!V.today.entry&&!V.today.away?'<button onclick="openAs(\'fill\')">Check in for him</button>':'')+'</div>'+(b.hasPw?'<button onclick="act(\'clearPassword\',{name:detail},this)">Let him pick a new passcode</button> ':'')+(b.entry?'<button onclick="act(\'reopen\',{name:detail},this,function(s){S=s;openB(detail)})">Let him redo today</button> ':'')+
   '<button class="bad" onclick="if(this.dataset.s){act(\'remove\',{name:detail},this,function(s){S=s;detail=null;draw()})}else{this.dataset.s=1;this.textContent=\'Tap again to remove him\'}">Remove from class</button></div>'}
 function setPart(k){var b=S.bochurim.filter(function(x){return x.name===detail})[0],p={name:b.name,gemara:b.gemara,rashi:b.rashi,tosfos:b.tosfos};p[k]=!p[k];act('parts',p)}
 draw();getNames();
 // An open app checks for a newer version, and loads it when nobody is in the middle of something
-var VER='05493686a3',newer=false;
+var VER='bad343b827',newer=false;
 function look(){if(window.PREVIEW||VER.indexOf('_')===0)return;fetch('version.json?'+Date.now(),{cache:'no-store'}).then(function(r){return r.json()}).then(function(v){if(v.v!==VER){newer=true;upd()}}).catch(function(){})}
 function upd(){if(!newer)return;var n=document.getElementById('n');if(!S&&(!n||!n.value)&&location.search!=='?'+'u'+VER){location.replace(location.pathname+'?u'+VER);return}
   if(S&&S.role==='staff'&&!document.getElementById('upd')){var b=document.createElement('button');b.id='upd';b.textContent='Update ready. Tap to load it';b.onclick=function(){location.replace(location.pathname+'?u'+VER)};document.body.appendChild(b)}}

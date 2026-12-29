@@ -266,9 +266,9 @@ function mivStep(d) { var t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.getUTCD
 function mivDay(db, name, d, now) {
   var c = db.checkins.filter(function (x) { return x.name === name && x.date === d; }).pop() || null, r = find(db.mivtza, 'id', d + '|' + name);
   var out = { date: d, state: c ? 'in' : db.absent.some(function (a) { return a.name === name && a.date === d; }) ? 'away' : d === now.date ? 'open' : 'missed', zero: !!(r && r.zero), score: null, parts: [] };
-  var notes = mivNotes(db, d);
+  var notes = mivNotes(db, d), noInn = skips(find(db.bochurim, 'name', name), 'mivinn');      // for some, Chazora Inside isn't part of the Mivtza
   MPARTS.forEach(function (p) {
-    if (p[0] === 'miss' && !notes) return;
+    if ((p[0] === 'miss' && !notes) || (p[0] === 'inn' && noInn)) return;
     var k = p[0], v = k === 'has' || k === 'inn' ? (c ? c[k] : null) : mivVal(r, k), got = 0;
     if (c && v === null) return;      // not asked, like Chazora on Mondays
     if (k === 'has') got = v * 2; else if (k === 'inn') got = v * 4;
@@ -459,7 +459,7 @@ function handle(db, who, action, p, now, sys) {
     });
   } else if (action === 'parts') { PARTS.forEach(function (k) { t[k] = !!p[k]; });
     if (p.plan !== undefined) t.plan = p.plan === 'daf' ? 'daf' : '';
-    if (p.skip !== undefined) t.skip = ['chazora', 'hachona', 'mivtza'].filter(function (k) { return String(p.skip).split(',').indexOf(k) >= 0; }).join(',');
+    if (p.skip !== undefined) t.skip = ['chazora', 'hachona', 'mivtza', 'mivinn'].filter(function (k) { return String(p.skip).split(',').indexOf(k) >= 0; }).join(',');
     db.save('bochurim', t);
   } else if (action === 'dafRedo') { db.del('dafdone', t.name + '|' + p.id);
   } else if (action === 'password') {
