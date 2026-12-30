@@ -144,7 +144,7 @@ function staffView(db, now) {
         away: db.absent.some(function (a) { return a.name === b.name && a.date === now.date; }),
         stats: ps.map(function (p) { return stats(db, b.name, p, now.date); }) };
     }),
-    daf: dafList(db), kitzur: kitList(db), miv: mivStaff(db, now), days: db.days, tests: db.tests || [], readings: (db.readings || []).map(function (r) { var o = JSON.parse(JSON.stringify(r)); o.score = testScore(r); return o; }) };
+    daf: dafList(db), kitzur: kitList(db), alerts: kitAlerts(db, now), miv: mivStaff(db, now), days: db.days, tests: db.tests || [], readings: (db.readings || []).map(function (r) { var o = JSON.parse(JSON.stringify(r)); o.score = testScore(r); return o; }) };
 }
 
 function num(x, max) {
@@ -421,13 +421,33 @@ function kitRefs(d) { var a = d.from.split(':').map(Number), z = d.to.split(':')
 function kitList(db) { return (db.kitzur || []).slice().sort(function (a, b) { return Number(a.id) - Number(b.id); }); }
 // Two ways to learn it. kitzur: 10 seifim, then 3 questions. kitzur3: 3 seifim, then 1 question, three times a day (its sets have ids over 1000).
 var KPLAN = { kitzur: 1, kitzur3: 3 };      // how many sets make a day
+var FAST = 15;      // fewer seconds than this for each seif is too fast to have learned it
+function kitSecs(r) { return r.start && r.ts ? Math.max(0, Math.round((new Date(r.ts.replace(' ', 'T')) - new Date(r.start.replace(' ', 'T'))) / 1000)) : null; }
+// What the teacher should know about: he went too fast, he is getting many wrong, or the questions are running out
+function kitAlerts(db, now) {
+  var o = [], day = 864e5;
+  db.bochurim.forEach(function (b) {
+    if (!b.active) return; var v = kitView(db, b, now); if (!v) return;
+    var P = v.past.slice().sort(function (a, z) { return a.ts < z.ts ? -1 : 1; }), last = P[P.length - 1], w = [];
+    if (last && new Date(now.date) - new Date(last.date) <= 4 * day) {
+      var D = P.filter(function (p) { return p.date === last.date; }), F = D.filter(function (p) { return p.fast; });
+      if (F.length) w.push({ k: 'fast', n: F.length, of: D.length, date: last.date });
+      var few = P.slice(b.plan === 'kitzur3' ? -10 : -5), t = few.reduce(function (a, p) { return a + Number(p.total); }, 0);
+      if (t >= 5 && v.recent < 60) w.push({ k: 'low', v: v.recent, t: t });
+    }
+    var by = {}, most = v.goal; P.slice(-60).forEach(function (p) { by[p.date] = (by[p.date] || 0) + 1; most = Math.max(most, by[p.date]); });
+    if (!v.left) w.push({ k: 'out' }); else if (v.left <= Math.max(v.goal * 3, most * 2)) w.push({ k: 'left', n: v.left, days: Math.max(1, Math.round(v.left / most)) });
+    if (w.length) o.push({ name: b.name, list: w });
+  });
+  return o;
+}
 function kitView(db, b, now) {
   if (!KPLAN[b.plan]) return null;
   var L = kitList(db).filter(function (d) { return (Number(d.id) > 1000) === (b.plan === 'kitzur3'); }), by = {}, n = 0, sim = 0, sk = 0; (db.kitdone || []).forEach(function (r) { if (r.name === b.name) by[r.set] = r; });
   var past = L.filter(function (d) { return by[d.id] && by[d.id].ts; }).map(function (d) { var r = by[d.id], f = kitRefs(d); n += f.length; f.forEach(function (x) { if (x[1] !== KSA[x[0] - 1]) return; sim++;
       for (var k = x[0] + 1; KSKIP.indexOf(k) >= 0; k++) { sim++; sk += KSA[k - 1]; } });
-    return { set: d.id, from: d.from, to: d.to, n: f.length, date: r.ts.slice(0, 10), ts: r.ts, right: r.right, total: r.total, mins: dafMins(r) }; });
-  var out = { past: past, seifim: n + sk, learned: n, simanim: sim, all: KSA.reduce(function (a, x) { return a + x; }, 0), today: past.filter(function (p) { return p.date === now.date; }).length, next: null, last: null, goal: KPLAN[b.plan] };
+    return { set: d.id, from: d.from, to: d.to, n: f.length, date: r.ts.slice(0, 10), ts: r.ts, right: r.right, total: r.total, mins: dafMins(r), secs: kitSecs(r), fast: kitSecs(r) !== null && kitSecs(r) < f.length * FAST }; });
+  var out = { past: past, left: L.filter(function (d) { return d.questions && d.questions.length && !(by[d.id] && by[d.id].ts); }).length, seifim: n + sk, learned: n, simanim: sim, all: KSA.reduce(function (a, x) { return a + x; }, 0), today: past.filter(function (p) { return p.date === now.date; }).length, next: null, last: null, goal: KPLAN[b.plan] };
   var pct = function (P) { var r = 0, t = 0; P.forEach(function (p) { r += Number(p.right); t += Number(p.total); }); return t ? Math.round(r / t * 100) : null; };
   var time = past.slice().sort(function (a, z) { return a.ts < z.ts ? -1 : 1; });
   out.avg = pct(past); out.recent = pct(time.slice(b.plan === 'kitzur3' ? -10 : -5)); out.days = past.map(function (p) { return p.date; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).length;
