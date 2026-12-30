@@ -452,7 +452,7 @@ function kitView(db, b, now) {
   var time = past.slice().sort(function (a, z) { return a.ts < z.ts ? -1 : 1; });
   out.avg = pct(past); out.recent = pct(time.slice(b.plan === 'kitzur3' ? -10 : -5)); out.days = past.map(function (p) { return p.date; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).length;
   var l = past.filter(function (p) { return p.date === now.date; }).sort(function (a, z) { return a.ts < z.ts ? -1 : 1; }).pop();
-  if (l) { var d0 = find(db.kitzur, 'id', l.set), r0 = by[l.set]; out.last = { set: l.set, right: l.right, total: l.total, list: (d0.questions || []).map(function (q, i) { return { q: q.q, his: q.options[r0.answers[i]], right: q.options[q.correct], ok: Number(r0.answers[i]) === q.correct }; }) }; }
+  if (l) { var d0 = find(db.kitzur, 'id', l.set), r0 = by[l.set]; out.last = { set: l.set, fast: l.fast, right: l.right, total: l.total, list: (d0.questions || []).map(function (q, i) { return { q: q.q, his: q.options[r0.answers[i]], right: q.options[q.correct], ok: Number(r0.answers[i]) === q.correct }; }) }; }
   var d = L.filter(function (x) { return !(by[x.id] && by[x.id].ts); })[0];
   if (d && d.questions && d.questions.length) out.next = { set: d.id, from: d.from, to: d.to, refs: kitRefs(d), cuts: d.cuts || null, skip: kitRefs(d).filter(function (x, i) { return x[1] === 1 && kitSkips(x[0]).length; }).map(function (x) { return { at: x[0], list: kitSkips(x[0]) }; })[0] || null, count: d.questions.length, started: !!(by[d.id] && by[d.id].start), quiz: !!(by[d.id] && by[d.id].answers) };
   if (out.next && out.next.quiz) out.next.questions = d.questions.map(function (q, i) { return { i: i, q: q.q, options: q.options }; });      // only once he closed the text
