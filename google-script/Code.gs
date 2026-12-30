@@ -129,7 +129,7 @@ function bochurView(db, name, now) {
       today.moved = { from: was.final, to: cur.final, part: best && best.k };
     }
   }
-  return { role: 'bochur', name: name, parts: PARTS.filter(function (p) { return b[p]; }), today: today, periods: ps, skip: b.skip || '', miv: mivView(db, name, now), daf: dafView(db, b, now), reading: readingView(db, name, now), strip: dayStrip(db, name, ps[ps.length - 1], now), strips: ps.map(function (p) { return dayStrip(db, name, p, now); }), streak: streak(db, name, now.date),
+  return { role: 'bochur', name: name, parts: PARTS.filter(function (p) { return b[p]; }), today: today, periods: ps, skip: b.skip || '', miv: mivView(db, name, now), daf: dafView(db, b, now), kit: kitView(db, b, now), reading: readingView(db, name, now), strip: dayStrip(db, name, ps[ps.length - 1], now), strips: ps.map(function (p) { return dayStrip(db, name, p, now); }), streak: streak(db, name, now.date),
     entries: db.checkins.filter(function (c) { return c.name === name; }).sort(function (a, c) { return a.date < c.date ? -1 : a.date > c.date ? 1 : 0; })
       .map(function (c) { return { id: c.id, date: c.date, out: c.out, inn: c.inn, has: c.has, right: c.right, total: c.total, note: c.note, edited: !!c.said }; }) };
 }
@@ -144,7 +144,7 @@ function staffView(db, now) {
         away: db.absent.some(function (a) { return a.name === b.name && a.date === now.date; }),
         stats: ps.map(function (p) { return stats(db, b.name, p, now.date); }) };
     }),
-    daf: dafList(db), miv: mivStaff(db, now), days: db.days, tests: db.tests || [], readings: (db.readings || []).map(function (r) { var o = JSON.parse(JSON.stringify(r)); o.score = testScore(r); return o; }) };
+    daf: dafList(db), kitzur: kitList(db), miv: mivStaff(db, now), days: db.days, tests: db.tests || [], readings: (db.readings || []).map(function (r) { var o = JSON.parse(JSON.stringify(r)); o.score = testScore(r); return o; }) };
 }
 
 function num(x, max) {
@@ -412,6 +412,40 @@ function dafDo(db, b, action, p, now) {
   Q.forEach(function (q, i) { var x = p.answers && p.answers[i]; if (x === undefined || !(Number(x) >= 0 && Number(x) < q.options.length)) throw new Error('Please answer every question.'); a[i] = Number(x); });
   r.answers = a; r.total = Q.length; r.right = Q.filter(function (q, i) { return a[i] === q.correct; }).length; r.ts = now.ts; db.save('dafdone', r);
 }
+// ---- Kitzur Shulchan Aruch: a bochur's own learning (b.plan === 'kitzur'). A set of seifim a day, then a few questions, and he can keep going.
+// The sets and questions are in the sheet (tab kitzur), what he did in tab kitdone. It never touches the regular grades.
+var KSA = [7,9,8,6,17,11,8,6,21,26,25,15,5,8,13,5,10,22,14,12,10,10,30,12,8,22,5,13,21,9,7,27,14,16,9,28,13,15,3,21,10,23,7,18,23,46,22,10,16,16,15,18,6,9,5,7,7,14,21,15,10,18,5,4,30,12,11,12,9,5,5,23,11,4,14,23,24,11,10,93,5,13,6,19,8,7,24,18,6,23,18,10,5,27,18,15,15,37,5,22,6,7,14,21,2,8,3,7,9,15,17,6,9,14,6,18,13,11,12,11,11,17,5,22,8,4,18,16,23,6,17,5,31,15,22,10,13,10,26,3,23,10,22,9,26,4,5,4,13,17,7,17,16,7,12,3,8,4,10,6,20,14,8,10,16,5,20,7,3,2,3,3,4,3,6,8,15,5,15,16,22,16,7,11,6,4,5,5,6,3,6,10,14,12,14,22,13,16,17,11,7,16,5,11,9,11,7,15,8,9,15,5,5,3,3,3,3,2,9,10,8];      // how many seifim are in each siman
+var KSKIP = [150, 151, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162];      // about intimacy or nidah: he skips them and they count as done
+function kitSkips(c) { var o = []; while (KSKIP.indexOf(c - 1) >= 0) o.unshift(--c); return o; }      // the skipped simanim right before this one
+function kitRefs(d) { var a = d.from.split(':').map(Number), z = d.to.split(':').map(Number), o = []; for (var c = a[0]; c <= z[0]; c++) if (KSKIP.indexOf(c) < 0) for (var i = c === a[0] ? a[1] : 1; i <= (c === z[0] ? z[1] : KSA[c - 1]); i++) o.push([c, i]); return o; }
+function kitList(db) { return (db.kitzur || []).slice().sort(function (a, b) { return Number(a.id) - Number(b.id); }); }
+function kitView(db, b, now) {
+  if (b.plan !== 'kitzur') return null;
+  var L = kitList(db), by = {}, n = 0, sim = 0, sk = 0; (db.kitdone || []).forEach(function (r) { if (r.name === b.name) by[r.set] = r; });
+  var past = L.filter(function (d) { return by[d.id] && by[d.id].ts; }).map(function (d) { var r = by[d.id], f = kitRefs(d); n += f.length; f.forEach(function (x) { if (x[1] !== KSA[x[0] - 1]) return; sim++;
+      for (var k = x[0] + 1; KSKIP.indexOf(k) >= 0; k++) { sim++; sk += KSA[k - 1]; } });
+    return { set: d.id, from: d.from, to: d.to, n: f.length, date: r.ts.slice(0, 10), ts: r.ts, right: r.right, total: r.total, mins: dafMins(r) }; });
+  var out = { past: past, seifim: n + sk, learned: n, simanim: sim, all: KSA.reduce(function (a, x) { return a + x; }, 0), today: past.filter(function (p) { return p.date === now.date; }).length, next: null, last: null };
+  var pct = function (P) { var r = 0, t = 0; P.forEach(function (p) { r += Number(p.right); t += Number(p.total); }); return t ? Math.round(r / t * 100) : null; };
+  var time = past.slice().sort(function (a, z) { return a.ts < z.ts ? -1 : 1; });
+  out.avg = pct(past); out.recent = pct(time.slice(-5)); out.days = past.map(function (p) { return p.date; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).length;
+  var l = past.filter(function (p) { return p.date === now.date; }).sort(function (a, z) { return a.ts < z.ts ? -1 : 1; }).pop();
+  if (l) { var d0 = find(db.kitzur, 'id', l.set), r0 = by[l.set]; out.last = { set: l.set, right: l.right, total: l.total, list: (d0.questions || []).map(function (q, i) { return { q: q.q, his: q.options[r0.answers[i]], right: q.options[q.correct], ok: Number(r0.answers[i]) === q.correct }; }) }; }
+  var d = L.filter(function (x) { return !(by[x.id] && by[x.id].ts); })[0];
+  if (d && d.questions && d.questions.length) out.next = { set: d.id, from: d.from, to: d.to, refs: kitRefs(d), skip: kitRefs(d).filter(function (x, i) { return x[1] === 1 && kitSkips(x[0]).length; }).map(function (x) { return { at: x[0], list: kitSkips(x[0]) }; })[0] || null, count: d.questions.length, started: !!(by[d.id] && by[d.id].start), quiz: !!(by[d.id] && by[d.id].answers) };
+  if (out.next && out.next.quiz) out.next.questions = d.questions.map(function (q, i) { return { i: i, q: q.q, options: q.options }; });      // only once he closed the text
+  return out;
+}
+function kitDo(db, b, action, p, now) {
+  var v = kitView(db, b, now); if (!v || !v.next || v.next.set !== String(p.id)) throw new Error('This part isn\'t open now. Refresh the app.');
+  var id = b.name + '|' + p.id, r = find(db.kitdone, 'id', id) || { id: id, name: b.name, set: String(p.id), start: now.ts, ts: '', answers: null, right: null, total: null };
+  if (action === 'kitStart') { if (!v.next.started) db.save('kitdone', r); return; }
+  if (action === 'kitQuiz') { if (!v.next.quiz) { r.answers = {}; db.save('kitdone', r); } return; }      // from here on the text stays closed
+  if (!v.next.quiz) throw new Error('Learn it first, then answer the questions.');
+  var Q = find(db.kitzur, 'id', String(p.id)).questions, a = {};
+  Q.forEach(function (q, i) { var x = p.answers && p.answers[i]; if (x === undefined || !(Number(x) >= 0 && Number(x) < q.options.length)) throw new Error('Please answer every question.'); a[i] = Number(x); });
+  r.answers = a; r.total = Q.length; r.right = Q.filter(function (q, i) { return a[i] === q.correct; }).length; r.ts = now.ts; db.save('kitdone', r);
+}
 // Changes whenever a passcode does, so anyone signed in with the old one is signed out
 function stamp(db, who) {
   if (who.role === 'staff') return db.settings.staffSalt || '';
@@ -426,6 +460,7 @@ function handle(db, who, action, p, now, sys) {
     if (action === 'submit') { checkIn(db, b, p, now, '');
     } else if (action === 'takeTest') { takeTest(db, b, p, now);
     } else if (action === 'dafStart' || action === 'dafSubmit') { dafDo(db, b, action, p, now);
+    } else if (action === 'kitStart' || action === 'kitQuiz' || action === 'kitSubmit') { kitDo(db, b, action, p, now);
     } else if (action === 'mivLate') {
       if (!mivDue(db, b, now.date)) throw new Error('You already filled this in.');
       if (!p.confirm) throw new Error('Please confirm that this is honest.');
@@ -468,9 +503,10 @@ function handle(db, who, action, p, now, sys) {
       if (g2.right !== c.right || g2.total !== c.total) { c.right = g2.right; c.total = g2.total; db.save('checkins', c); }
     });
   } else if (action === 'parts') { PARTS.forEach(function (k) { t[k] = !!p[k]; });
-    if (p.plan !== undefined) t.plan = p.plan === 'daf' ? 'daf' : '';
+    if (p.plan !== undefined) t.plan = p.plan === 'daf' || p.plan === 'kitzur' ? p.plan : '';
     if (p.skip !== undefined) t.skip = ['chazora', 'hachona', 'mivtza', 'mivinn', 'inside'].filter(function (k) { return String(p.skip).split(',').indexOf(k) >= 0; }).join(',');
     db.save('bochurim', t);
+  } else if (action === 'kitRedo') { db.del('kitdone', t.name + '|' + p.id);
   } else if (action === 'dafRedo') { db.del('dafdone', t.name + '|' + p.id);
   } else if (action === 'password') {
     if (!/^\d{4,12}$/.test(String(p.pw || ''))) throw new Error('A passcode is 4 or more numbers.');
@@ -518,11 +554,11 @@ function handle(db, who, action, p, now, sys) {
 // What the staff page needs to work everything out by itself. No passcodes: hash only says whether he has one.
 function pack(db) {
   return { bochurim: db.bochurim.map(function (b) { return { name: b.name, gemara: b.gemara, rashi: b.rashi, tosfos: b.tosfos, active: b.active, skip: b.skip || '', plan: b.plan || '', salt: '', hash: b.hash ? '1' : '' }; }),
-    checkins: db.checkins, days: db.days, absent: db.absent, periods: db.periods, tests: db.tests || [], readings: db.readings || [], mivtza: db.mivtza || [], mivweek: db.mivweek || [], conduct: db.conduct || [], daf: db.daf || [], dafdone: db.dafdone || [], settings: {} };
+    checkins: db.checkins, days: db.days, absent: db.absent, periods: db.periods, tests: db.tests || [], readings: db.readings || [], mivtza: db.mivtza || [], mivweek: db.mivweek || [], conduct: db.conduct || [], daf: db.daf || [], dafdone: db.dafdone || [], kitzur: db.kitzur || [], kitdone: db.kitdone || [], settings: {} };
 }
 function makeDb(data, onChange) {
-  var key = { bochurim: 'name', checkins: 'id', days: 'date', absent: 'id', periods: 'label', tests: 'id', readings: 'id', mivtza: 'id', mivweek: 'id', conduct: 'id', daf: 'id', dafdone: 'id' }, db = data;
-  db.daf = db.daf || []; db.dafdone = db.dafdone || [];
+  var key = { bochurim: 'name', checkins: 'id', days: 'date', absent: 'id', periods: 'label', tests: 'id', readings: 'id', mivtza: 'id', mivweek: 'id', conduct: 'id', daf: 'id', dafdone: 'id', kitzur: 'id', kitdone: 'id' }, db = data;
+  db.daf = db.daf || []; db.dafdone = db.dafdone || []; db.kitzur = db.kitzur || []; db.kitdone = db.kitdone || [];
   db.tests = db.tests || []; db.readings = db.readings || []; db.mivtza = db.mivtza || []; db.mivweek = db.mivweek || []; db.conduct = db.conduct || [];
   db.add = function (t, r) { db[t].push(r); onChange && onChange(t, 'add', r[key[t]], r); };
   db.save = function (t, r) {
@@ -583,6 +619,8 @@ var COLS = {
   conduct: ['id', 'date', 'name', 'n'],
   daf: ['id', 'url', 'len', 'questions'],
   dafdone: ['id', 'name', 'daf', 'start', 'ts', 'answers', 'right', 'total'],
+  kitzur: ['id', 'from', 'to', 'questions'],
+  kitdone: ['id', 'name', 'set', 'start', 'ts', 'answers', 'right', 'total'],
   settings: ['key', 'value']
 };
 var JSONS = { said: 1, answers: 1, questions: 1, paras: 1, words: 1, marks: 1 }, BOOLS = { gemara: 1, rashi: 1, tosfos: 1, active: 1, chazora: 1 }, NUMS = { out: 1, inn: 1, has: 1, right: 1, total: 1, mk: 1, gt: 1, rd: 1, n: 1 };
@@ -639,13 +677,13 @@ function memGet_() {
     var all = cache.getAll(keys), str = '';
     for (var k = 0; k < n; k++) { if (all['d3_' + k] === undefined || all['d3_' + k] === null) return null; str += all['d3_' + k]; }
     var d = JSON.parse(str);
-    return d.dafdone && Date.now() - d.at < 60000 ? d : null;
+    return d.kitdone && Date.now() - d.at < 60000 ? d : null;
   } catch (e) { return null; }
 }
 function memPut_(d) {
   var cache = CacheService.getScriptCache();
   try {
-    var str = JSON.stringify({ bochurim: d.bochurim, checkins: d.checkins, days: d.days, absent: d.absent, periods: d.periods, tests: d.tests, readings: d.readings, mivtza: d.mivtza, mivweek: d.mivweek, conduct: d.conduct, daf: d.daf, dafdone: d.dafdone, settings: d.settings, at: d.at || Date.now() }), o = {}, n = 0;
+    var str = JSON.stringify({ bochurim: d.bochurim, checkins: d.checkins, days: d.days, absent: d.absent, periods: d.periods, tests: d.tests, readings: d.readings, mivtza: d.mivtza, mivweek: d.mivweek, conduct: d.conduct, daf: d.daf, dafdone: d.dafdone, kitzur: d.kitzur, kitdone: d.kitdone, settings: d.settings, at: d.at || Date.now() }), o = {}, n = 0;
     for (var i = 0; i < str.length; i += 30000) o['d3_' + n++] = str.slice(i, i + 30000);
     cache.remove('d3n'); cache.putAll(o, 600); cache.put('d3n', String(n), 600);
   } catch (e) { cache.remove('d3n'); }
