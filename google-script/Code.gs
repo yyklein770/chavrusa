@@ -419,16 +419,18 @@ var KSKIP = [150, 151, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162];      /
 function kitSkips(c) { var o = []; while (KSKIP.indexOf(c - 1) >= 0) o.unshift(--c); return o; }      // the skipped simanim right before this one
 function kitRefs(d) { var a = d.from.split(':').map(Number), z = d.to.split(':').map(Number), o = []; for (var c = a[0]; c <= z[0]; c++) if (KSKIP.indexOf(c) < 0) for (var i = c === a[0] ? a[1] : 1; i <= (c === z[0] ? z[1] : KSA[c - 1]); i++) o.push([c, i]); return o; }
 function kitList(db) { return (db.kitzur || []).slice().sort(function (a, b) { return Number(a.id) - Number(b.id); }); }
+// Two ways to learn it. kitzur: 10 seifim, then 3 questions. kitzur3: 3 seifim, then 1 question, three times a day (its sets have ids over 1000).
+var KPLAN = { kitzur: 1, kitzur3: 3 };      // how many sets make a day
 function kitView(db, b, now) {
-  if (b.plan !== 'kitzur') return null;
-  var L = kitList(db), by = {}, n = 0, sim = 0, sk = 0; (db.kitdone || []).forEach(function (r) { if (r.name === b.name) by[r.set] = r; });
+  if (!KPLAN[b.plan]) return null;
+  var L = kitList(db).filter(function (d) { return (Number(d.id) > 1000) === (b.plan === 'kitzur3'); }), by = {}, n = 0, sim = 0, sk = 0; (db.kitdone || []).forEach(function (r) { if (r.name === b.name) by[r.set] = r; });
   var past = L.filter(function (d) { return by[d.id] && by[d.id].ts; }).map(function (d) { var r = by[d.id], f = kitRefs(d); n += f.length; f.forEach(function (x) { if (x[1] !== KSA[x[0] - 1]) return; sim++;
       for (var k = x[0] + 1; KSKIP.indexOf(k) >= 0; k++) { sim++; sk += KSA[k - 1]; } });
     return { set: d.id, from: d.from, to: d.to, n: f.length, date: r.ts.slice(0, 10), ts: r.ts, right: r.right, total: r.total, mins: dafMins(r) }; });
-  var out = { past: past, seifim: n + sk, learned: n, simanim: sim, all: KSA.reduce(function (a, x) { return a + x; }, 0), today: past.filter(function (p) { return p.date === now.date; }).length, next: null, last: null };
+  var out = { past: past, seifim: n + sk, learned: n, simanim: sim, all: KSA.reduce(function (a, x) { return a + x; }, 0), today: past.filter(function (p) { return p.date === now.date; }).length, next: null, last: null, goal: KPLAN[b.plan] };
   var pct = function (P) { var r = 0, t = 0; P.forEach(function (p) { r += Number(p.right); t += Number(p.total); }); return t ? Math.round(r / t * 100) : null; };
   var time = past.slice().sort(function (a, z) { return a.ts < z.ts ? -1 : 1; });
-  out.avg = pct(past); out.recent = pct(time.slice(-5)); out.days = past.map(function (p) { return p.date; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).length;
+  out.avg = pct(past); out.recent = pct(time.slice(b.plan === 'kitzur3' ? -10 : -5)); out.days = past.map(function (p) { return p.date; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).length;
   var l = past.filter(function (p) { return p.date === now.date; }).sort(function (a, z) { return a.ts < z.ts ? -1 : 1; }).pop();
   if (l) { var d0 = find(db.kitzur, 'id', l.set), r0 = by[l.set]; out.last = { set: l.set, right: l.right, total: l.total, list: (d0.questions || []).map(function (q, i) { return { q: q.q, his: q.options[r0.answers[i]], right: q.options[q.correct], ok: Number(r0.answers[i]) === q.correct }; }) }; }
   var d = L.filter(function (x) { return !(by[x.id] && by[x.id].ts); })[0];
@@ -503,7 +505,7 @@ function handle(db, who, action, p, now, sys) {
       if (g2.right !== c.right || g2.total !== c.total) { c.right = g2.right; c.total = g2.total; db.save('checkins', c); }
     });
   } else if (action === 'parts') { PARTS.forEach(function (k) { t[k] = !!p[k]; });
-    if (p.plan !== undefined) t.plan = p.plan === 'daf' || p.plan === 'kitzur' ? p.plan : '';
+    if (p.plan !== undefined) t.plan = p.plan === 'daf' || KPLAN[p.plan] ? p.plan : '';
     if (p.skip !== undefined) t.skip = ['chazora', 'hachona', 'mivtza', 'mivinn', 'inside'].filter(function (k) { return String(p.skip).split(',').indexOf(k) >= 0; }).join(',');
     db.save('bochurim', t);
   } else if (action === 'kitRedo') { db.del('kitdone', t.name + '|' + p.id);
