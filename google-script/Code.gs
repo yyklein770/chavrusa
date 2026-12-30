@@ -1,5 +1,6 @@
 // Chavrusa app: all the rules live here. The live app (Code.gs) and the preview both run this same file.
 var NO_FREE_MISS = '2026-12-13';   // from Week 13-14 every missed log costs 10. Earlier weeks keep the old rule (first one free).
+var MISS_15 = '2026-12-27';        // from Week 15-16 every missed log costs 15
 var PARTS = ['gemara', 'rashi', 'tosfos'];
 
 function nameKey(s) {
@@ -37,7 +38,7 @@ function classDays(db, from, to) {
   return Object.keys(s).sort();
 }
 
-// Same math as the Summary tab: Outside 25%, Inside 25%, Hasmoda 50%, then -10 per missed log.
+// Same math as the Summary tab: Outside 25%, Inside 25%, Hasmoda 50%, then -15 per missed log (-10 before Week 15-16).
 // Chazora Inside can be taken off for one bochur. It then leaves the whole two weeks it was taken off in, and older grades stay as they were.
 function noInside(db, name, p, today) {
   if (!skips(find(db.bochurim, 'name', name), 'inside')) return false;
@@ -61,7 +62,7 @@ function stats(db, name, p, today) {
   var K = [['has', has, 2], ['out', out, 1], ['inn', inn, 1]].filter(function (x) { return x[1] !== null; });
   var got = points(K.map(function (x) { return x[1] * x[2] / w; }), rnd(grade) || 0);
   var missed = days.filter(function (d) { return !logged[d] && !away[d] && d !== today; }).length;
-  var cut = 10 * (p.start >= NO_FREE_MISS ? missed : Math.max(0, missed - 1));
+  var cut = (p.start >= MISS_15 ? 15 : 10) * (p.start >= NO_FREE_MISS ? missed : Math.max(0, missed - 1));
   return { label: p.label, start: p.start, end: p.end, out: rnd(out), inn: rnd(inn), has: rnd(has), hach: rnd(hach),
     grade: rnd(grade), pts: K.map(function (x, i) { return { k: x[0], got: got[i], max: Math.round(100 * x[2] / w) }; }),
     share: grade === null ? null : [(has === null ? grade : has) / 2, (out === null ? grade : out) / 4, (inn === null ? grade : inn) / 4],
