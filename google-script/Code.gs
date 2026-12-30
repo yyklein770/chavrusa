@@ -432,7 +432,7 @@ function kitView(db, b, now) {
   var l = past.filter(function (p) { return p.date === now.date; }).sort(function (a, z) { return a.ts < z.ts ? -1 : 1; }).pop();
   if (l) { var d0 = find(db.kitzur, 'id', l.set), r0 = by[l.set]; out.last = { set: l.set, right: l.right, total: l.total, list: (d0.questions || []).map(function (q, i) { return { q: q.q, his: q.options[r0.answers[i]], right: q.options[q.correct], ok: Number(r0.answers[i]) === q.correct }; }) }; }
   var d = L.filter(function (x) { return !(by[x.id] && by[x.id].ts); })[0];
-  if (d && d.questions && d.questions.length) out.next = { set: d.id, from: d.from, to: d.to, refs: kitRefs(d), skip: kitRefs(d).filter(function (x, i) { return x[1] === 1 && kitSkips(x[0]).length; }).map(function (x) { return { at: x[0], list: kitSkips(x[0]) }; })[0] || null, count: d.questions.length, started: !!(by[d.id] && by[d.id].start), quiz: !!(by[d.id] && by[d.id].answers) };
+  if (d && d.questions && d.questions.length) out.next = { set: d.id, from: d.from, to: d.to, refs: kitRefs(d), cuts: d.cuts || null, skip: kitRefs(d).filter(function (x, i) { return x[1] === 1 && kitSkips(x[0]).length; }).map(function (x) { return { at: x[0], list: kitSkips(x[0]) }; })[0] || null, count: d.questions.length, started: !!(by[d.id] && by[d.id].start), quiz: !!(by[d.id] && by[d.id].answers) };
   if (out.next && out.next.quiz) out.next.questions = d.questions.map(function (q, i) { return { i: i, q: q.q, options: q.options }; });      // only once he closed the text
   return out;
 }
@@ -619,11 +619,11 @@ var COLS = {
   conduct: ['id', 'date', 'name', 'n'],
   daf: ['id', 'url', 'len', 'questions'],
   dafdone: ['id', 'name', 'daf', 'start', 'ts', 'answers', 'right', 'total'],
-  kitzur: ['id', 'from', 'to', 'questions'],
+  kitzur: ['id', 'from', 'to', 'questions', 'cuts'],
   kitdone: ['id', 'name', 'set', 'start', 'ts', 'answers', 'right', 'total'],
   settings: ['key', 'value']
 };
-var JSONS = { said: 1, answers: 1, questions: 1, paras: 1, words: 1, marks: 1 }, BOOLS = { gemara: 1, rashi: 1, tosfos: 1, active: 1, chazora: 1 }, NUMS = { out: 1, inn: 1, has: 1, right: 1, total: 1, mk: 1, gt: 1, rd: 1, n: 1 };
+var JSONS = { said: 1, answers: 1, questions: 1, paras: 1, words: 1, marks: 1, cuts: 1 }, BOOLS = { gemara: 1, rashi: 1, tosfos: 1, active: 1, chazora: 1 }, NUMS = { out: 1, inn: 1, has: 1, right: 1, total: 1, mk: 1, gt: 1, rd: 1, n: 1 };
 
 function sys_() {
   return {
