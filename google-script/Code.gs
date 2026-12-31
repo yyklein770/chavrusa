@@ -849,7 +849,8 @@ function api(action, token, p, raw) {
   var reads = action === 'state' || action === 'bochur', lock = LockService.getScriptLock();
   if (!reads) lock.waitLock(25000);
   try {
-    var d2 = load_(!reads), n2 = now_(), me2 = JSON.parse(w);
+    var me2 = JSON.parse(w); if (action === 'state' && p && p.fresh && me2.role === 'staff') memDrop_();      // the refresh button: read the spreadsheet itself
+    var d2 = load_(!reads), n2 = now_();
     if (!me2.s || me2.s !== stamp(d2, me2)) { cache.remove('t' + token); return { error: 'Please sign in again.', signedOut: true }; }
     if (!reads) memDrop_();      // if saving is cut off halfway, the next request reads the spreadsheet itself
     var res = handle(d2, me2, action, p, n2, sys);
